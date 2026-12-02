@@ -5485,7 +5485,7 @@ class _Companion:
                     f"{sweep!r} alone; got {sorted(dims)}"
                 )
 
-    def draw(self, ax, sweep, *, logy=False):
+    def draw(self, ax, sweep, *, logy=False, ylabel=None):
         """Draw the panel; returns a function that moves it to a value of the sweep."""
         if self.profile:
             data = self.arrays[0]
@@ -5533,7 +5533,8 @@ class _Companion:
         if logy:
             ax.set_yscale("log")
         ax.set(
-            xlabel=axis_label(self.arrays[0], sweep), ylabel=value_label(self.arrays[0])
+            xlabel=axis_label(self.arrays[0], sweep),
+            ylabel=ylabel or value_label(self.arrays[0]),
         )
         if len(self.arrays) > 1:
             ax.legend(fontsize="small")
@@ -5567,6 +5568,7 @@ def animate_lines(
     title: str | None = None,
     alongside=None,
     alongside_logy: bool = False,
+    alongside_ylabels=None,
 ):
     """Animate a one-dimensional profile over ``sweep``, optionally with its exact profile.
 
@@ -5613,6 +5615,9 @@ def animate_lines(
         a scan over their theory line, with a ring at the current value. Default: none.
     alongside_logy : bool, optional
         Logarithmic value axes for the time-series panels. Default: ``False``.
+    alongside_ylabels : sequence of str, optional
+        The value axis label of each time-series panel, e.g. when its series are labelled for the
+        legend ("measured", "theory"). Default: the label of the panel's first series.
 
     Returns
     -------
@@ -5716,24 +5721,35 @@ def animate_lines(
         )
         if references:
             ax.legend(fontsize="small", loc="upper right")
+        ylabels = list(alongside_ylabels or [None] * len(panels))
+        if len(ylabels) != len(panels):
+            raise ValueError(
+                f"got {len(ylabels)} alongside_ylabels for {len(panels)} alongside panels"
+            )
         movers = [
-            panel.draw(companion, sweep, logy=alongside_logy)
-            for panel, companion in zip(panels, companion_axes)
+            panel.draw(companion, sweep, logy=alongside_logy, ylabel=ylabel)
+            for panel, companion, ylabel in zip(panels, companion_axes, ylabels)
         ]
         _finish(fig, run_label=shared_run_label(data), tight=not panels)
     name = _label(data) if title is None else title
+    coordinate = data.coords.get(sweep)
+    sweep_name = (
+        (coordinate.attrs.get("label") or coordinate.attrs.get("long_name") or sweep)
+        if coordinate is not None
+        else sweep
+    )
 
     def update(index):
         line.set_ydata(np.asarray(data.isel({sweep: index})))
         for curve, (_, spec) in zip(curves, references):
             curve.set_data(*_reference_curve(spec, fine, sweeps[index]))
-        ax.set_title(f"{name} at {sweep} = {format_number(sweeps[index])}")
+        ax.set_title(f"{name} at {sweep_name} = {format_number(sweeps[index])}")
         moved = [artist for move in movers for artist in move(sweeps[index])]
         return (line, *curves, *moved)
 
     update(0)
     animation = FuncAnimation(fig, update, frames=frames, interval=interval, blit=False)
-    _label_frames(animation, sweep, sweeps[list(frames)])
+    _label_frames(animation, sweep_name, sweeps[list(frames)])
     _detach_figure(fig)
     return animation
 

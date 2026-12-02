@@ -2596,7 +2596,9 @@ def animation_to_plotly(
             else [str(i) for i in range(len(frames))]
         )
     if prefix is None:
-        prefix = f"{sweep[0]} = " if sweep is not None else ""
+        prefix = (
+            f"{plotly_text(sweep[0], math='unicode')} = " if sweep is not None else ""
+        )
     if len(labels) != len(frames):
         raise ValueError(f"got {len(labels)} labels for {len(frames)} frames")
     snapshots = []

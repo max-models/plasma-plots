@@ -327,6 +327,7 @@ def test_line_animation_of_a_scan_with_measured_points_over_theory():
         coords={"k": k, "t": t},
         name="E",
     )
+    modes.k.attrs["label"] = r"$k\lambda_D$"
     measured = xr.DataArray(
         rate * 1.02, dims="k", coords={"k": k}, name="measured rate"
     )
@@ -337,6 +338,7 @@ def test_line_animation_of_a_scan_with_measured_points_over_theory():
         sweep="k",
         reference={"envelope": lambda x, kk: np.exp(-(kk**3) * x)},
         alongside=[[(measured, "points"), exact]],
+        alongside_ylabels=["damping rate"],
     )
     animation._func(3)
     top, bottom = animation._fig.axes
@@ -348,17 +350,23 @@ def test_line_animation_of_a_scan_with_measured_points_over_theory():
     assert ring.get_markerfacecolor() == "none" and dot.get_markerfacecolor() != "none"
     np.testing.assert_allclose(ring.get_xdata(), [k[3]])
     np.testing.assert_allclose(ring.get_ydata(), [measured.values[3]])
-    assert "k = 0.4" in top.get_title()
+    assert top.get_title().endswith(rf"$k\lambda_D$ = {k[3]:.2f}")
+    assert bottom.get_ylabel() == "damping rate"
 
     from plasma_plots.plotly_backend import animation_to_plotly
 
     figure = animation_to_plotly(animation)
     assert len(figure.frames) == 7
+    assert figure.layout.sliders[0].currentvalue.prefix == "kλ<sub>D</sub> = "
     assert [step.label for step in figure.layout.sliders[0].steps][:2] == [
         "0.3",
         "0.35",
     ]
     assert "markers" in {trace.mode for trace in figure.data}
+    with pytest.raises(ValueError, match="alongside_ylabels"):
+        animate_lines(
+            modes, x="t", sweep="k", alongside=[exact], alongside_ylabels=["a", "b"]
+        )
     with pytest.raises(ValueError, match="'line' or 'points'"):
         animate_lines(modes, x="t", sweep="k", alongside=[[(measured, "dots")]])
 
