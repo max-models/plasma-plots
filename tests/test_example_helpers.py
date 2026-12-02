@@ -316,6 +316,61 @@ def test_line_animation_with_the_exact_profile():
         animate_lines(wave.expand_dims(eta2=[0.0, 1.0]))
 
 
+def test_line_animation_of_a_scan_with_measured_points_over_theory():
+    # a scan over k: a damped wave per k, the measured rates as points over the theory line
+    k = np.linspace(0.3, 0.6, 7)
+    t = np.linspace(0, 20, 101)
+    rate = -(k**3)
+    modes = xr.DataArray(
+        np.exp(rate[:, None] * t[None]) * np.cos(1.3 * t[None]),
+        dims=("k", "t"),
+        coords={"k": k, "t": t},
+        name="E",
+    )
+    modes.k.attrs["label"] = r"$k\lambda_D$"
+    measured = xr.DataArray(
+        rate * 1.02, dims="k", coords={"k": k}, name="measured rate"
+    )
+    exact = xr.DataArray(rate, dims="k", coords={"k": k}, name="theory rate")
+    animation = animate_lines(
+        modes,
+        x="t",
+        sweep="k",
+        reference={"envelope": lambda x, kk: np.exp(-(kk**3) * x)},
+        alongside=[[(measured, "points"), exact]],
+        alongside_ylabels=["damping rate"],
+    )
+    animation._func(3)
+    top, bottom = animation._fig.axes
+    points, ring, theory, dot = (
+        bottom.lines
+    )  # each series, then its marker at the current k
+    assert points.get_linestyle() == "None" and points.get_marker() == "o"
+    assert theory.get_linestyle() == "-"
+    assert ring.get_markerfacecolor() == "none" and dot.get_markerfacecolor() != "none"
+    np.testing.assert_allclose(ring.get_xdata(), [k[3]])
+    np.testing.assert_allclose(ring.get_ydata(), [measured.values[3]])
+    assert top.get_title().endswith(rf"$k\lambda_D$ = {k[3]:.2f}")
+    assert bottom.get_ylabel() == "damping rate"
+
+    from plasma_plots.plotly_backend import animation_to_plotly
+
+    figure = animation_to_plotly(animation)
+    assert len(figure.frames) == 7
+    assert figure.layout.sliders[0].currentvalue.prefix == "kλ<sub>D</sub> = "
+    assert [step.label for step in figure.layout.sliders[0].steps][:2] == [
+        "0.3",
+        "0.35",
+    ]
+    assert "markers" in {trace.mode for trace in figure.data}
+    with pytest.raises(ValueError, match="alongside_ylabels"):
+        animate_lines(
+            modes, x="t", sweep="k", alongside=[exact], alongside_ylabels=["a", "b"]
+        )
+    with pytest.raises(ValueError, match="'line' or 'points'"):
+        animate_lines(modes, x="t", sweep="k", alongside=[[(measured, "dots")]])
+
+
 def test_measured_against_theory_with_relative_errors():
     k = np.array([0.5, 1.0, 1.5, 2.0])
     theory = lambda k: np.sqrt(1 + 3 * k**2)  # noqa: E731

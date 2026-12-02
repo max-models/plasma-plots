@@ -5462,7 +5462,19 @@ class _Companion:
     """A panel below a line animation: another profile over the sweep, or time series over it."""
 
     def __init__(self, arrays, sweep):
+        # a series is an array (a line) or an (array, "points") pair (markers only, e.g. the
+        # measured values of a scan drawn over a theory line)
+        styles = []
+        for i, item in enumerate(arrays):
+            array, style = item if isinstance(item, tuple) else (item, "line")
+            if style not in ("line", "points"):
+                raise ValueError(
+                    f"series style must be 'line' or 'points'; got {style!r}"
+                )
+            arrays[i] = array
+            styles.append(style)
         self.arrays = arrays
+        self.styles = styles
         dims = {tuple(a.dims) for a in arrays}
         self.profile = len(arrays) == 1 and arrays[0].ndim == 2
         for array in arrays:
@@ -5473,7 +5485,7 @@ class _Companion:
                     f"{sweep!r} alone; got {sorted(dims)}"
                 )
 
-    def draw(self, ax, sweep, *, logy=False):
+    def draw(self, ax, sweep, *, logy=False, ylabel=None):
         """Draw the panel; returns a function that moves it to a value of the sweep."""
         if self.profile:
             data = self.arrays[0]
@@ -5496,20 +5508,33 @@ class _Companion:
 
             return move
         markers = []
-        for i, series in enumerate(self.arrays):
+        for i, (series, style) in enumerate(zip(self.arrays, self.styles)):
+            points = style == "points"
             (whole,) = ax.plot(
                 series[sweep],
                 series,
+                "o" if points else "-",
+                ms=4,
                 lw=1.4,
                 color=f"C{i}",
                 label=_label(series) or None,
             )
-            (marker,) = ax.plot([np.nan], [np.nan], "o", ms=6, color=whole.get_color())
+            # over points the current value is a ring, so that it stays visible on its point
+            (marker,) = ax.plot(
+                [np.nan],
+                [np.nan],
+                "o",
+                ms=10 if points else 6,
+                mfc="none" if points else whole.get_color(),
+                mew=1.6,
+                color=whole.get_color(),
+            )
             markers.append((series, marker))
         if logy:
             ax.set_yscale("log")
         ax.set(
-            xlabel=axis_label(self.arrays[0], sweep), ylabel=value_label(self.arrays[0])
+            xlabel=axis_label(self.arrays[0], sweep),
+            ylabel=ylabel or value_label(self.arrays[0]),
         )
         if len(self.arrays) > 1:
             ax.legend(fontsize="small")
@@ -5543,6 +5568,7 @@ def animate_lines(
     title: str | None = None,
     alongside=None,
     alongside_logy: bool = False,
+    alongside_ylabels=None,
 ):
     """Animate a one-dimensional profile over ``sweep``, optionally with its exact profile.
 
@@ -5584,10 +5610,14 @@ def animate_lines(
         One panel below the profile per item, in sync with it: an array over ``sweep`` and one
         other dimension (another profile, animated, e.g. the density next to the velocity), or an
         array over ``sweep`` alone, or a list of those (time series such as energies, drawn whole
-        with a marker at each frame's value of the sweep, nearest where the times differ).
-        Default: none.
+        with a marker at each frame's value of the sweep, nearest where the times differ). In a
+        list, a series ``(array, "points")`` is drawn as markers only, e.g. the measured rates of
+        a scan over their theory line, with a ring at the current value. Default: none.
     alongside_logy : bool, optional
         Logarithmic value axes for the time-series panels. Default: ``False``.
+    alongside_ylabels : sequence of str, optional
+        The value axis label of each time-series panel, e.g. when its series are labelled for the
+        legend ("measured", "theory"). Default: the label of the panel's first series.
 
     Returns
     -------
@@ -5614,6 +5644,10 @@ def animate_lines(
     >>> animation = animate_lines(
     ...     u.isel(eta2=0, eta3=0),
     ...     alongside=[n.isel(eta2=0, eta3=0), [en_U, en_B]],
+    ... )
+    >>> # a scan over k: the measured damping rates as points over the theory line
+    >>> animation = animate_lines(
+    ...     modes, x="t", sweep="k", alongside=[[(gamma_measured, "points"), gamma_theory]]
     ... )
     """
     from matplotlib.animation import FuncAnimation
@@ -5687,24 +5721,35 @@ def animate_lines(
         )
         if references:
             ax.legend(fontsize="small", loc="upper right")
+        ylabels = list(alongside_ylabels or [None] * len(panels))
+        if len(ylabels) != len(panels):
+            raise ValueError(
+                f"got {len(ylabels)} alongside_ylabels for {len(panels)} alongside panels"
+            )
         movers = [
-            panel.draw(companion, sweep, logy=alongside_logy)
-            for panel, companion in zip(panels, companion_axes)
+            panel.draw(companion, sweep, logy=alongside_logy, ylabel=ylabel)
+            for panel, companion, ylabel in zip(panels, companion_axes, ylabels)
         ]
         _finish(fig, run_label=shared_run_label(data), tight=not panels)
     name = _label(data) if title is None else title
+    coordinate = data.coords.get(sweep)
+    sweep_name = (
+        (coordinate.attrs.get("label") or coordinate.attrs.get("long_name") or sweep)
+        if coordinate is not None
+        else sweep
+    )
 
     def update(index):
         line.set_ydata(np.asarray(data.isel({sweep: index})))
         for curve, (_, spec) in zip(curves, references):
             curve.set_data(*_reference_curve(spec, fine, sweeps[index]))
-        ax.set_title(f"{name} at {sweep} = {format_number(sweeps[index])}")
+        ax.set_title(f"{name} at {sweep_name} = {format_number(sweeps[index])}")
         moved = [artist for move in movers for artist in move(sweeps[index])]
         return (line, *curves, *moved)
 
     update(0)
     animation = FuncAnimation(fig, update, frames=frames, interval=interval, blit=False)
-    _label_frames(animation, sweep, sweeps[list(frames)])
+    _label_frames(animation, sweep_name, sweeps[list(frames)])
     _detach_figure(fig)
     return animation
 

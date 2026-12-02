@@ -124,6 +124,19 @@ anim = T.plasma.plot.line_animation(
 
 ![A profile animated with its peak temperature below, against the exact peak](/plasma-plots/figures/line_animation_companions.gif)
 
+The sweep need not be time: over a scan of a parameter `k` (one run per value, `modes` over
+`k` and `t`), the figure is a slider over `k`. In a list, a series given as `(array, "points")`
+is drawn as markers only, with a ring at the current value, so the measured rates of the runs sit
+over the theory line while the slider moves:
+
+```python
+anim = animate_lines(
+    modes, x="t", sweep="k",
+    reference={"envelope": lambda t, k: np.exp(gamma_theory(k) * t)},
+    alongside=[[(gamma_measured, "points"), gamma_theory_line]],
+)
+```
+
 `max_frames=100` keeps at most that many evenly spaced frames (the first and the last included),
 as for the 2-D animations.
 
