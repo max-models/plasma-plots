@@ -5462,7 +5462,19 @@ class _Companion:
     """A panel below a line animation: another profile over the sweep, or time series over it."""
 
     def __init__(self, arrays, sweep):
+        # a series is an array (a line) or an (array, "points") pair (markers only, e.g. the
+        # measured values of a scan drawn over a theory line)
+        styles = []
+        for i, item in enumerate(arrays):
+            array, style = item if isinstance(item, tuple) else (item, "line")
+            if style not in ("line", "points"):
+                raise ValueError(
+                    f"series style must be 'line' or 'points'; got {style!r}"
+                )
+            arrays[i] = array
+            styles.append(style)
         self.arrays = arrays
+        self.styles = styles
         dims = {tuple(a.dims) for a in arrays}
         self.profile = len(arrays) == 1 and arrays[0].ndim == 2
         for array in arrays:
@@ -5496,15 +5508,27 @@ class _Companion:
 
             return move
         markers = []
-        for i, series in enumerate(self.arrays):
+        for i, (series, style) in enumerate(zip(self.arrays, self.styles)):
+            points = style == "points"
             (whole,) = ax.plot(
                 series[sweep],
                 series,
+                "o" if points else "-",
+                ms=4,
                 lw=1.4,
                 color=f"C{i}",
                 label=_label(series) or None,
             )
-            (marker,) = ax.plot([np.nan], [np.nan], "o", ms=6, color=whole.get_color())
+            # over points the current value is a ring, so that it stays visible on its point
+            (marker,) = ax.plot(
+                [np.nan],
+                [np.nan],
+                "o",
+                ms=10 if points else 6,
+                mfc="none" if points else whole.get_color(),
+                mew=1.6,
+                color=whole.get_color(),
+            )
             markers.append((series, marker))
         if logy:
             ax.set_yscale("log")
@@ -5584,8 +5608,9 @@ def animate_lines(
         One panel below the profile per item, in sync with it: an array over ``sweep`` and one
         other dimension (another profile, animated, e.g. the density next to the velocity), or an
         array over ``sweep`` alone, or a list of those (time series such as energies, drawn whole
-        with a marker at each frame's value of the sweep, nearest where the times differ).
-        Default: none.
+        with a marker at each frame's value of the sweep, nearest where the times differ). In a
+        list, a series ``(array, "points")`` is drawn as markers only, e.g. the measured rates of
+        a scan over their theory line, with a ring at the current value. Default: none.
     alongside_logy : bool, optional
         Logarithmic value axes for the time-series panels. Default: ``False``.
 
@@ -5614,6 +5639,10 @@ def animate_lines(
     >>> animation = animate_lines(
     ...     u.isel(eta2=0, eta3=0),
     ...     alongside=[n.isel(eta2=0, eta3=0), [en_U, en_B]],
+    ... )
+    >>> # a scan over k: the measured damping rates as points over the theory line
+    >>> animation = animate_lines(
+    ...     modes, x="t", sweep="k", alongside=[[(gamma_measured, "points"), gamma_theory]]
     ... )
     """
     from matplotlib.animation import FuncAnimation
