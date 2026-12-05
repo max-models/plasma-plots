@@ -4205,8 +4205,9 @@ def animate_markers(
     color : str, optional
         A variable to color by: per frame, or fixed at the time ``color_at``; or
         ``"classification"``, the orbit class of each marker (passing, trapped, lost; needs
-        ``v_par``, see :func:`~plasma_plots.analysis.classify_orbits`), with a legend. Default: one
-        color.
+        ``v_par``, see :func:`~plasma_plots.analysis.classify_orbits`), with a legend; or a
+        variable of strings, a category of each marker (e.g. its species, fixed at the first
+        time), with a color and legend entry each. Default: one color.
     color_at : int or float, optional
         Fix the colors at this time (an integer position, e.g. ``0`` for the initial position,
         to follow fluid parcels, or a float value). Default: the colors of each frame.
@@ -4271,9 +4272,21 @@ def animate_markers(
     alive = _alive(subset)
     positions = np.where(alive[..., None], positions, np.nan)
     colors, classes = None, None
+    class_colors, class_names = ORBIT_CLASS_COLORS, list(ORBIT_CLASSES.values())
     if color == "classification":
         codes = np.asarray(classify_orbits(subset))
         classes = np.array([ORBIT_CLASSES[int(code)] for code in codes])
+    elif color is not None and not np.issubdtype(subset[color].dtype, np.number):
+        # categories, e.g. the species of each marker: a color and legend entry each
+        values = subset[color]
+        if "t" in values.dims:
+            values = values.isel(t=0)
+        classes = np.asarray(values).astype(str)
+        class_names = list(dict.fromkeys(classes))
+        cycle = [entry["color"] for entry in plt.rcParams["axes.prop_cycle"]]
+        class_colors = {
+            name: cycle[index % len(cycle)] for index, name in enumerate(class_names)
+        }
     elif color is not None:
         if color_at is not None:
             colors = np.asarray(_marker_colors(markers, color, color_at, {}))
@@ -4306,14 +4319,14 @@ def animate_markers(
                 vmax=None if clim is None else clim[1],
             )
         elif classes is not None:
-            shading = dict(color=[ORBIT_CLASS_COLORS[name] for name in classes])
-            for name in ORBIT_CLASSES.values():  # a legend entry per class present
+            shading = dict(color=[class_colors[name] for name in classes])
+            for name in class_names:  # a legend entry per class present
                 if (classes == name).any():
                     ax.scatter(
                         [],
                         [],
                         s=s * 3,
-                        color=ORBIT_CLASS_COLORS[name],
+                        color=class_colors[name],
                         label=f"{name} ({(classes == name).sum()})",
                     )
         if paths:
@@ -4327,8 +4340,7 @@ def animate_markers(
         groups = [(None, np.ones(positions.shape[1], dtype=bool), "0.35")]
         if classes is not None:
             groups = [
-                (name, classes == name, ORBIT_CLASS_COLORS[name])
-                for name in ORBIT_CLASSES.values()
+                (name, classes == name, class_colors[name]) for name in class_names
             ]
         trails = []
         if trail is not None:
@@ -4344,9 +4356,9 @@ def animate_markers(
             ax.legend(fontsize="small", loc="upper right")
         if colors is not None:
             label = (
-                color
+                _label(markers[color]) or color
                 if color_at is None
-                else f"{color} at t = {float(_marker_colors(markers, color, color_at, {}).t):.3g}"
+                else f"{_label(markers[color]) or color} at t = {float(_marker_colors(markers, color, color_at, {}).t):.3g}"
             )
             fig.colorbar(scatter, ax=ax, label=label)
         span = positions.reshape(-1, 2)
@@ -4355,12 +4367,13 @@ def animate_markers(
         ax.set(
             xlim=(lo[0] - pad[0], hi[0] + pad[0]),
             ylim=(lo[1] - pad[1], hi[1] + pad[1]),
-            xlabel=x,
-            ylabel=y,
+            xlabel=_label(markers[x]) or x,
+            ylabel=_label(markers[y]) or y,
             aspect=aspect,
         )
         ax.grid(False)
         _finish(fig, run_label=shared_run_label([markers[x]]))
+    time_label = _label(markers["t"]) or "t"
     state = {"mesh": mesh if renderer is not None else None}
     moving_background = (
         renderer is not None and "t" in renderer.data.dims
@@ -4380,7 +4393,7 @@ def animate_markers(
         if colors is not None and colors.ndim == 2:
             scatter.set_array(colors[index])
         ax.set_title(
-            f"{markers.attrs.get('label', '') or 'Markers'} at t = {format_number(times[index])}"
+            f"{markers.attrs.get('label', '') or 'Markers'} at {time_label} = {format_number(times[index])}"
         )
         return (scatter,)
 
