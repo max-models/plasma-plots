@@ -131,7 +131,9 @@ over the theory line while the slider moves:
 
 ```python
 anim = animate_lines(
-    modes, x="t", sweep="k",
+    modes,
+    x="t",
+    sweep="k",
     reference={"envelope": lambda t, k: np.exp(gamma_theory(k) * t)},
     alongside=[[(gamma_measured, "points"), gamma_theory_line]],
 )

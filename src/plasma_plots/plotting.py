@@ -5647,7 +5647,10 @@ def animate_lines(
     ... )
     >>> # a scan over k: the measured damping rates as points over the theory line
     >>> animation = animate_lines(
-    ...     modes, x="t", sweep="k", alongside=[[(gamma_measured, "points"), gamma_theory]]
+    ...     modes,
+    ...     x="t",
+    ...     sweep="k",
+    ...     alongside=[[(gamma_measured, "points"), gamma_theory]],
     ... )
     """
     from matplotlib.animation import FuncAnimation
