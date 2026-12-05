@@ -592,6 +592,36 @@ def banana_orbits(nt=60, nm=4):
 
 
 @pytest.mark.parametrize("backend", ["matplotlib", "plotly"])
+def test_marker_animations_color_categories_and_take_labels_from_attributes(backend):
+    rng = np.random.default_rng(0)
+    markers = xr.Dataset(
+        {
+            "vx": (("t", "marker"), rng.normal(size=(4, 6)), {"long_name": "v_x"}),
+            "vy": (("t", "marker"), rng.normal(size=(4, 6)), {"long_name": "v_y"}),
+            "species": ("marker", ["beam"] * 2 + ["background"] * 4),
+        },
+        coords={"t": ("t", np.arange(4.0), {"long_name": "time"})},
+    )
+    result = markers.plasma.plot.animation(
+        x="vx", y="vy", color="species", backend=backend
+    )
+    if backend == "matplotlib":
+        ax = result._fig.axes[0]
+        assert (ax.get_xlabel(), ax.get_ylabel()) == ("v_x", "v_y")
+        assert [t.get_text() for t in ax.get_legend().get_texts()] == [
+            "beam (2)",
+            "background (4)",
+        ]
+        assert ax.get_title().startswith("Markers at time = ")
+        return
+    figure = result.fig
+    assert [t.name for t in figure.data if t.showlegend] == [
+        "beam (2)",
+        "background (4)",
+    ]
+
+
+@pytest.mark.parametrize("backend", ["matplotlib", "plotly"])
 def test_marker_animations_take_classes_trails_paths_and_major_radius(backend):
     orbits = banana_orbits()
     result = orbits.plasma.plot.animation(
