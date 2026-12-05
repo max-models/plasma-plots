@@ -175,6 +175,57 @@ def test_gradient_drift_broadcasts():
     assert growth.shape == (2,) and growth[1] > growth[0]
 
 
+# the kinetic root: protons, E0 = 250 V/m, B = 50 mT, L_n = 0.5 mm, T_e = 0.05 eV
+KIN = dict(electric_field=250.0, field=0.05, gradient_length=5e-4)
+KK = 2 * np.pi / 5e-4
+
+
+def test_kinetic_gradient_drift_reduces_to_the_fluid_root():
+    # small k rho_e and lambda_De: the Bessel sum and the Debye term drop out
+    for te, density in ((1e-4, 1e20), (0.05, 1e19)):
+        w = magnetron.gradient_drift_kinetic(
+            KK, electron_temperature=te, density=density, **KIN
+        )
+        fluid = magnetron.gradient_drift_frequency(
+            KK, KIN["electric_field"], KIN["field"], KIN["gradient_length"], te
+        )
+        assert w == pytest.approx(fluid, rel=1e-3)
+
+
+def test_kinetic_gradient_drift_is_stable_when_the_field_opposes_the_gradient():
+    w = magnetron.gradient_drift_kinetic(
+        KK, -250.0, 0.05, 5e-4, electron_temperature=0.05, density=3e16
+    )
+    assert w.imag < 1e-6 * abs(w.real)
+
+
+def test_the_larmor_radius_and_the_debye_length_cut_the_fluid_growth_off():
+    # T_e = 0.5 eV, B = 30 mT, v_E = 5e4 m/s: k rho_e = 0.67 for the third mode of 1 mm
+    k = 2 * np.pi * 3 / 1e-3
+    args = (k, 1500.0, 0.03, 5e-4)
+    fluid = magnetron.gradient_drift_frequency(*args, 0.5)
+    kinetic = magnetron.gradient_drift_kinetic(*args, 0.5, 4.25e16, 0.02)
+    assert fluid.imag > 1e8 and kinetic.imag < 1e-6 * fluid.imag
+    # the Debye term alone: with |omega| near omega_pi the growth is no longer the
+    # quasi-neutral one (here faster)
+    low = 2 * np.pi / 1e-3
+    dense = magnetron.gradient_drift_kinetic(low, 1500.0, 0.03, 5e-4, 0.5, 1e19)
+    thin = magnetron.gradient_drift_kinetic(low, 1500.0, 0.03, 5e-4, 0.5, 1e16)
+    assert abs(thin.imag / dense.imag - 1) > 0.05
+
+
+def test_kinetic_gradient_drift_warm_ions_and_broadcasting():
+    cold = magnetron.gradient_drift_kinetic(KK, 250.0, 0.05, 5e-4, 0.05, 3e16)
+    warm = magnetron.gradient_drift_kinetic(KK, 250.0, 0.05, 5e-4, 0.05, 3e16, 1e-5)
+    assert warm == pytest.approx(cold, rel=1e-3)
+    # ion Landau damping: T_i near T_e slows the growth
+    hot = magnetron.gradient_drift_kinetic(KK, 250.0, 0.05, 5e-4, 0.05, 3e16, 0.05)
+    assert hot.imag < cold.imag
+    k = np.array([KK, 2 * KK])
+    roots = magnetron.gradient_drift_kinetic(k, 250.0, 0.05, 5e-4, 0.05, 3e16)
+    assert roots.shape == (2,) and roots[1].imag > roots[0].imag
+
+
 # --- lower-hybrid drift (Malkov and Sotnikov, arXiv:1805.01933, Eq. (1)) ----------------------
 LHD = dict(field=0.02, density=1e17, electron_temperature=10.0, mass_number=131.293)
 

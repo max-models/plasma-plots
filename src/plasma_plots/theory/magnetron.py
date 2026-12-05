@@ -384,6 +384,23 @@ def simon_hoh_growth(
     return _out(np.maximum(np.imag(omega), 0.0))
 
 
+def _gradient_drift_cubic(k, E0, B, L, Te, A, nu):
+    """The coefficients of the cubic of :func:`gradient_drift_frequency` at one set of scalars."""
+    te = Te * elementary_charge
+    wce = elementary_charge * abs(B) / electron_mass
+    kap = k**2 * (te / electron_mass) / wce**2
+    cs2k2 = k**2 * te / (A * proton_mass)
+    wE = k * E0 / B
+    wd = k * te / (elementary_charge * B * L)
+    coeffs = [
+        kap,
+        wd - kap * wE + 1j * kap * nu,
+        -cs2k2 * (1 + kap),
+        cs2k2 * ((1 + kap) * wE - 1j * kap * nu),
+    ]
+    return coeffs if kap != 0 else coeffs[1:]
+
+
 def gradient_drift_frequency(
     wavenumber,
     electric_field,
@@ -447,22 +464,13 @@ def gradient_drift_frequency(
     k, E0, B, L, Te, A, nu = np.broadcast_arrays(
         *(np.asarray(x, dtype=float) for x in args)
     )
-    te = Te * elementary_charge
-    wce = elementary_charge * np.abs(B) / electron_mass
-    kappa = k**2 * (te / electron_mass) / wce**2
-    cs2k2 = k**2 * te / (A * proton_mass)
-    wE = k * E0 / B
-    wd = k * te / (elementary_charge * B * L)
     out = np.empty(k.shape, dtype=complex)
     for idx in np.ndindex(k.shape):
-        kap = kappa[idx]
-        coeffs = [
-            kap,
-            wd[idx] - kap * wE[idx] + 1j * kap * nu[idx],
-            -cs2k2[idx] * (1 + kap),
-            cs2k2[idx] * ((1 + kap) * wE[idx] - 1j * kap * nu[idx]),
-        ]
-        roots = np.roots(coeffs if kap != 0 else coeffs[1:])
+        roots = np.roots(
+            _gradient_drift_cubic(
+                k[idx], E0[idx], B[idx], L[idx], Te[idx], A[idx], nu[idx]
+            )
+        )
         out[idx] = roots[np.argmax(roots.imag)]
     return out[()]
 
@@ -509,9 +517,148 @@ def gradient_drift_phase_velocity(*args, **kwargs):
     return _out(np.real(omega) / np.asarray(args[0], dtype=float))
 
 
+def _gradient_drift_kinetic_root(k, E0, B, L, Te, n, Ti, A):
+    """The root of :func:`gradient_drift_kinetic` at one set of scalars."""
+    wce = elementary_charge * abs(B) / electron_mass
+    b = k**2 * Te * elementary_charge / electron_mass / wce**2
+    debye2 = vacuum_permittivity * Te / (n * elementary_charge)
+    ion_mass = A * proton_mass
+    wpi2 = n * elementary_charge**2 / (vacuum_permittivity * ion_mass)
+    wE = k * E0 / B
+    wd = k * Te / (B * L)
+    harmonics = int(b + 6 * np.sqrt(b) + 6)
+    gamma = kinetic._scaled_bessel(harmonics, b)
+    orders = np.arange(1, harmonics + 1)
+    scale = k**2 * debye2
+    if Ti > 0:
+        thermal = np.sqrt(2 * Ti * elementary_charge / ion_mass) * abs(k)
+        ion_scale = Te / Ti
+    # the dielectric times k² λ_De², and its ω-derivative
+
+    def dielectric(omega, _k):
+        shifted = omega - wE
+        terms = gamma[0] / shifted + np.sum(
+            gamma[1:] * 2 * shifted / (shifted**2 - (orders * wce) ** 2)
+        )
+        electrons = 1 - (shifted - wd) * terms
+        if Ti > 0:
+            ions = ion_scale * kinetic._response(omega / thermal)[0]
+        else:
+            ions = -scale * wpi2 / omega**2
+        return scale + electrons + ions
+
+    seeds = list(np.roots(_gradient_drift_cubic(k, E0, B, L, Te, A, 0.0)))
+    seeds.append(complex(simon_hoh_frequency(k, E0, B, L, A)))
+    best = complex(np.nan, np.nan)
+    for seed in seeds:
+        root = complex(
+            np.asarray(
+                kinetic.solve_dispersion(
+                    dielectric, np.asarray(k), seed, continuation=False
+                )
+            )
+        )
+        if np.isfinite(root) and (not np.isfinite(best) or root.imag > best.imag):
+            best = root
+    return best
+
+
 # ---------------------------------------------------------------------------------------------
 # Lower-hybrid drift modes
 # ---------------------------------------------------------------------------------------------
+def gradient_drift_kinetic(
+    wavenumber,
+    electric_field,
+    field,
+    gradient_length,
+    electron_temperature,
+    density,
+    ion_temperature=0.0,
+    mass_number=1.0,
+):
+    """Compute the kinetic gradient-drift root: full electron Larmor radius and Poisson's equation.
+
+    The local, electrostatic, collisionless relation of :func:`gradient_drift_frequency` without
+    its two approximations: the electrons' Larmor radius enters through the Bessel sum of a
+    magnetized Maxwellian instead of the fluid k²ρ_e² terms, and Poisson's equation replaces
+    quasi-neutrality. With k ⊥ B along the E×B drift (k_∥ = 0), ions unmagnetized (ω ≫ Ω_i),
+    and the sign convention of the module docstring,
+
+        1 + χ_e(ω − ω_E) + χ_i(ω) = 0,
+        χ_e(ω') = [1 − Σ_n Γ_n(b) (ω' − ω_d)/(ω' − n ω_ce)] / (k² λ_De²),
+        χ_i(ω) = [1 + ζ Z(ζ)] / (k² λ_Di²),   ζ = ω/(√2 k v_Ti),
+
+    with ω_E = k E₀/B, ω_d = k T_e/(e B L_n), b = k² ρ_e², ρ_e = √(T_e/m_e)/ω_ce,
+    Γ_n(b) = exp(−b) I_n(b), λ_Ds² = ε₀ T_s/(n e²) and v_Ti = √(T_i/m_i); for cold ions
+    (``ion_temperature`` 0) χ_i = −ω_pi²/ω². The electrons are a Maxwellian in the frame drifting
+    at v_E with the density gradient's diamagnetic drive (the ω_d term, weighted by Γ_n); the
+    temperature and field gradients are left out. The n = 0 term alone is the low-frequency
+    (drift-kinetic) response 1 − Γ₀ + Γ₀ ω_d/ω'; for b → 0 and λ_De → 0 the relation reduces to
+    :func:`gradient_drift_frequency` (checked in the tests). The Debye term matters once
+    |ω| approaches ω_pi, and the Bessel sum once k ρ_e is of order 1, where the fluid relation
+    still predicts growth.
+
+    The root with the largest imaginary part is found by Newton iteration
+    (:func:`~plasma_plots.theory.kinetic.solve_dispersion`) from the roots of the fluid relation
+    and of :func:`simon_hoh_frequency`; ``nan`` if none converged.
+
+    Parameters
+    ----------
+    wavenumber : float or array_like
+        Azimuthal wavenumber k, in 1/m.
+    electric_field : float or array_like
+        E₀, in V/m (signed).
+    field : float or array_like
+        B, in T.
+    gradient_length : float or array_like
+        Signed density gradient length L_n, in m.
+    electron_temperature : float or array_like
+        T_e, in eV.
+    density : float or array_like
+        n_e = n_i, in m⁻³.
+    ion_temperature : float or array_like, optional
+        T_i, in eV. Default: ``0`` (cold ions).
+    mass_number : float or array_like, optional
+        Ion mass in proton masses. Default: ``1``.
+
+    Returns
+    -------
+    complex or numpy.ndarray
+        Complex ω, in rad/s, in the frame of the ions.
+
+    Examples
+    --------
+    Protons, E₀ = 250 V/m, B = 50 mT, L_n = 0.5 mm, T_e = 0.05 eV, n = 3e16 m⁻³, k = 2π/(0.5 mm):
+    within 2 % of the fluid root here (k ρ_e = 0.13, |ω| = 0.2 ω_pi),
+
+    >>> k = 2 * np.pi / 5e-4
+    >>> w = gradient_drift_kinetic(k, 250.0, 0.05, 5e-4, 0.05, 3e16)
+    >>> fluid = gradient_drift_frequency(k, 250.0, 0.05, 5e-4, 0.05)
+    >>> print(f"{w.imag:.3g} 1/s, fluid {fluid.imag:.3g} 1/s")
+    4.12e+07 1/s, fluid 4.12e+07 1/s
+    """
+    args = np.broadcast_arrays(
+        *(
+            np.asarray(x, dtype=float)
+            for x in (
+                wavenumber,
+                electric_field,
+                field,
+                gradient_length,
+                electron_temperature,
+                density,
+                ion_temperature,
+                mass_number,
+            )
+        )
+    )
+    shape = args[0].shape
+    out = np.empty(shape, dtype=complex)
+    for index in np.ndindex(shape):
+        out[index] = _gradient_drift_kinetic_root(*(a[index] for a in args))
+    return out[()]
+
+
 def lower_hybrid_drift(
     wavenumber,
     field,
