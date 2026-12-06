@@ -170,7 +170,10 @@ def test_push_forward_matches_struphys_cartesian_product(torus_run):
         eta3=etas[2],
         representation="v",
         t=0,
-    ).isel(t=0)
+    )
+    # a single snapshot drops the t dimension in newer struphy versions
+    if "t" in contravariant.dims:
+        contravariant = contravariant.isel(t=0)
     pushed = p3.push_forward(contravariant)
     reference = cartesian.transpose(*pushed.dims)
     # spectral derivatives around the periodic angles make this exact up to round-off
