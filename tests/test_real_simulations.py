@@ -38,8 +38,9 @@ def torus_run(tmp_path_factory):
     from struphy.simulation.sim import Simulation
 
     model = LinearMHD(base_units=BaseUnits())
-    model.propagators.shear_alf.options = model.propagators.shear_alf.Options()
-    model.propagators.mag_sonic.options = model.propagators.mag_sonic.Options()
+    for propagator in vars(model.propagators).values():
+        if hasattr(propagator, "Options"):
+            propagator.options = propagator.Options()
     for field in (
         model.em_fields.b_field,
         model.mhd.density,

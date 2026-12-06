@@ -68,7 +68,7 @@ COPY src /tmp/plasma-plots/src
 # Chrome for Plotly exports. Omit gallery/profiling: their current profiling
 # dependency pins a maxplotlib version incompatible with the tikz extra.
 RUN python -m pip install --no-cache-dir \
-        "/tmp/plasma-plots[dev,netcdf,plotly,tikz,pyvista,desc]" \
+        "/tmp/plasma-plots[dev,netcdf,plotly,tikz,web,pyvista,desc]" \
     && python -m pip check \
     && plotly_get_chrome -y \
     && rm -rf /tmp/plasma-plots
