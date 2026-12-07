@@ -1821,6 +1821,9 @@ OVERLAY_KEYS = {
     "contour_labels",
     "geometry",
     "geometry_color",
+    "cells",
+    "cell_color",
+    "cell_linewidth",
 }
 
 
@@ -1989,6 +1992,12 @@ class _SliceRenderer:
         colorbar_label=None,
     ):
         self.data = _select(data, view)
+        # the sweep's values before a selection, for a cells overlay with one mesh per value
+        self._sweep_values = (
+            np.asarray(data[view.sweep].values, dtype=float)
+            if view.sweep in data.dims and view.sweep in data.coords
+            else None
+        )
         self.xlabel, self.ylabel = xlabel, ylabel
         self.colorbar_label = (
             value_label(data) if colorbar_label is None else colorbar_label
@@ -2055,6 +2064,44 @@ class _SliceRenderer:
             )
         return spec
 
+    def _cells_of(self, value, data):
+        """The leaves of the ``cells`` overlay for this slice: one mesh for every frame, or the
+        mesh of the frame nearest the slice's sweep value."""
+        if value is None:
+            return None
+        from .amr import AMRCells
+
+        sweep = self.view.sweep
+        here = (
+            float(data[sweep])
+            if sweep in data.coords and data[sweep].ndim == 0
+            else None
+        )
+        if isinstance(value, dict):  # sweep value -> mesh
+            if here is None:
+                raise ValueError(
+                    f"a dict of cells needs a slice at one value of {sweep!r}"
+                )
+            keys = np.array(list(value), dtype=float)
+            return list(value.values())[int(np.argmin(np.abs(keys - here)))]
+        per_frame = isinstance(value, (list, tuple)) and any(
+            isinstance(v, (AMRCells, xr.Dataset))
+            or (isinstance(v, np.ndarray) and v.ndim == 2)
+            for v in value
+        )
+        if not per_frame:
+            return value
+        times = self._sweep_values
+        if here is None or times is None:
+            raise ValueError(
+                f"a sequence of cells needs one mesh per value of {sweep!r}"
+            )
+        if len(value) != times.size:
+            raise ValueError(
+                f"{len(value)} meshes for {times.size} values of {sweep!r}"
+            )
+        return value[int(np.argmin(np.abs(times - here)))]
+
     def _draw_overlays(self, ax, data, xg, yg, selected=None):
         """Contour lines of a second field, the grid's boundary and lines, fixed lines and points."""
         overlays, artists = self.overlays, []
@@ -2120,6 +2167,18 @@ class _SliceRenderer:
             for j in range(0, xg.shape[1], stride):
                 artists += ax.plot(xg[:, j], yg[:, j], color="0.5", lw=0.4, alpha=0.6)
         limits = ax.get_xlim(), ax.get_ylim()
+        cells = self._cells_of(overlays.get("cells"), data)
+        if cells is not None:
+            from .amr import draw_cells
+
+            artists.append(
+                draw_cells(
+                    ax,
+                    cells,
+                    color=overlays.get("cell_color", "w"),
+                    linewidth=overlays.get("cell_linewidth", 0.6),
+                )
+            )
         if overlays.get("geometry") is not None:
             from .geometry import draw_geometry
 
@@ -2331,7 +2390,14 @@ def plot_slice(
         - ``"geometry"``: shapes drawn on top, e.g. electrodes, walls or apertures (outlines,
           objects with ``outlines()``, shape dicts or patches, see
           :mod:`plasma_plots.geometry`);
-        - ``"geometry_color"``: their fill color (default grey).
+        - ``"geometry_color"``: their fill color (default grey);
+        - ``"cells"``: the leaves of a refined mesh, outlined (anything
+          :func:`~plasma_plots.amr.amr_cells` takes, e.g. ``(n, 4)`` boxes); for a sweep, a
+          sequence with one mesh per sweep value or a dict of sweep values to meshes (the
+          nearest is drawn);
+        - ``"cell_color"``: their color, or ``"level"``, ``"rank"`` or ``"count"`` (default
+          white);
+        - ``"cell_linewidth"``: their width in points (default ``0.6``).
 
         Lines, points and shapes do not widen the axes; lines and points are listed in a legend.
     xlabel : str, optional
@@ -2499,7 +2565,14 @@ def plot_panels(
         - ``"geometry"``: shapes drawn on top, e.g. electrodes, walls or apertures (outlines,
           objects with ``outlines()``, shape dicts or patches, see
           :mod:`plasma_plots.geometry`);
-        - ``"geometry_color"``: their fill color (default grey).
+        - ``"geometry_color"``: their fill color (default grey);
+        - ``"cells"``: the leaves of a refined mesh, outlined (anything
+          :func:`~plasma_plots.amr.amr_cells` takes, e.g. ``(n, 4)`` boxes); for a sweep, a
+          sequence with one mesh per sweep value or a dict of sweep values to meshes (the
+          nearest is drawn);
+        - ``"cell_color"``: their color, or ``"level"``, ``"rank"`` or ``"count"`` (default
+          white);
+        - ``"cell_linewidth"``: their width in points (default ``0.6``).
 
         Lines, points and shapes do not widen the axes; lines and points are listed in a legend.
     xlabel : str, optional
@@ -2659,7 +2732,14 @@ class InteractiveSliceViewer:
         - ``"geometry"``: shapes drawn on top, e.g. electrodes, walls or apertures (outlines,
           objects with ``outlines()``, shape dicts or patches, see
           :mod:`plasma_plots.geometry`);
-        - ``"geometry_color"``: their fill color (default grey).
+        - ``"geometry_color"``: their fill color (default grey);
+        - ``"cells"``: the leaves of a refined mesh, outlined (anything
+          :func:`~plasma_plots.amr.amr_cells` takes, e.g. ``(n, 4)`` boxes); for a sweep, a
+          sequence with one mesh per sweep value or a dict of sweep values to meshes (the
+          nearest is drawn);
+        - ``"cell_color"``: their color, or ``"level"``, ``"rank"`` or ``"count"`` (default
+          white);
+        - ``"cell_linewidth"``: their width in points (default ``0.6``).
 
         Lines, points and shapes do not widen the axes; lines and points are listed in a legend.
     xlabel : str, optional
@@ -2915,7 +2995,14 @@ def animate_slices(
         - ``"geometry"``: shapes drawn on top, e.g. electrodes, walls or apertures (outlines,
           objects with ``outlines()``, shape dicts or patches, see
           :mod:`plasma_plots.geometry`);
-        - ``"geometry_color"``: their fill color (default grey).
+        - ``"geometry_color"``: their fill color (default grey);
+        - ``"cells"``: the leaves of a refined mesh, outlined (anything
+          :func:`~plasma_plots.amr.amr_cells` takes, e.g. ``(n, 4)`` boxes); for a sweep, a
+          sequence with one mesh per sweep value or a dict of sweep values to meshes (the
+          nearest is drawn);
+        - ``"cell_color"``: their color, or ``"level"``, ``"rank"`` or ``"count"`` (default
+          white);
+        - ``"cell_linewidth"``: their width in points (default ``0.6``).
 
         Lines, points and shapes do not widen the axes; lines and points are listed in a legend.
     xlabel : str, optional
@@ -3211,7 +3298,14 @@ def save_frames(
         - ``"geometry"``: shapes drawn on top, e.g. electrodes, walls or apertures (outlines,
           objects with ``outlines()``, shape dicts or patches, see
           :mod:`plasma_plots.geometry`);
-        - ``"geometry_color"``: their fill color (default grey).
+        - ``"geometry_color"``: their fill color (default grey);
+        - ``"cells"``: the leaves of a refined mesh, outlined (anything
+          :func:`~plasma_plots.amr.amr_cells` takes, e.g. ``(n, 4)`` boxes); for a sweep, a
+          sequence with one mesh per sweep value or a dict of sweep values to meshes (the
+          nearest is drawn);
+        - ``"cell_color"``: their color, or ``"level"``, ``"rank"`` or ``"count"`` (default
+          white);
+        - ``"cell_linewidth"``: their width in points (default ``0.6``).
 
         Lines, points and shapes do not widen the axes; lines and points are listed in a legend.
     xlabel : str, optional

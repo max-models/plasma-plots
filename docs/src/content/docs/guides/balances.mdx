@@ -1,0 +1,58 @@
+---
+title: Energy and load balance
+description: The energy of an open system against its sources and wall losses, with the error of every step, and the spread of particles or work over MPI ranks.
+---
+
+import PlotlyFigure from '@max-models/starlight-theme/components/PlotlyFigure.astro';
+
+The functions are in [`plasma_plots.balance`](/plasma-plots/api/plasma_plots/balance/).
+
+## Energy balance
+
+```python
+log.plasma.plot.energy_balance(
+    energy="energy", sources="source", sinks="wall_loss", tolerance=1e-10
+)
+```
+
+An energy-conserving scheme with a particle source and absorbing walls
+conserves energy only up to what enters and leaves. Between two samples the
+energy $E$ changes by the source's input $S$ minus the loss $L$, to the
+tolerance of the nonlinear iteration. The error of the step to sample $n$ is
+
+$$
+r_n = E_n - E_{n-1} - S_n + L_n .
+$$
+
+`log` is a Dataset of time series. `energy`, `sources` and `sinks` name
+variables in it, or lists of variables that are summed. They hold the amounts
+of each step, or running totals with `cumulative=True`. The upper panel shows
+$E$ against $E_0 + \sum S - \sum L$, which overlap for a balanced scheme, and
+the input and output since the start. The lower panel shows $|r_n|/|E_n|$ and
+the accumulated drift on a log scale, with the tolerance as a line.
+
+<PlotlyFigure src="/plotly/plotly_energy_balance.plotly.json" poster="/plotly/plotly_energy_balance.png" posterDark="/plotly/plotly_energy_balance.dark.png" />
+
+`log.plasma.analysis.energy_balance(...)` returns the same numbers as a
+Dataset: `energy`, `input`, `output`, `expected`, `step_error`,
+`relative_step_error` and `drift`.
+
+## Load balance
+
+```python
+particles.plasma.plot.load_balance()
+```
+
+`particles` is any quantity per rank, such as particles, leaves or time per
+step, over `rank` and `t`. The upper panel shows the range over the ranks
+(shaded), their mean, the largest, and every rank as a thin line for up to 16
+ranks. The lower panel shows the imbalance $\max/\mathrm{mean}$, which is 1 for a
+perfect balance. Here one rank gathers particles from step 25 on, until the
+others wait for it a third of the time. Without `t` (or with `t=-1`), there is
+one bar per rank instead.
+
+<PlotlyFigure src="/plotly/plotly_load_balance.plotly.json" poster="/plotly/plotly_load_balance.png" posterDark="/plotly/plotly_load_balance.dark.png" />
+
+`particles.plasma.analysis.load_imbalance()` returns `min`, `mean`, `max`,
+`total`, `imbalance` and `efficiency` ($\mathrm{mean}/\max$) over the other
+dimensions.

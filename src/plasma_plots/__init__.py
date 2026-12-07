@@ -157,9 +157,9 @@ ranks get a ``SkippedPlot`` whose methods do nothing, so one script runs unchang
 in parallel. Analysis runs on every rank. See :mod:`plasma_plots.mpi`.
 
 The functions behind the accessors, for plain ``xarray.DataArray`` input, are in
-``plasma_plots.plotting``, ``.charts``, ``.phase_space``, ``.geometry``, ``.trees``, ``.analysis``,
-``.spectral``, ``.spectral_plots``, ``.fieldlines``, ``.fieldline_plots``, ``.pyvista_plots`` and
-``.arrays``.
+``plasma_plots.plotting``, ``.charts``, ``.phase_space``, ``.geometry``, ``.trees``, ``.amr``,
+``.distributions``, ``.balance``, ``.analysis``, ``.spectral``, ``.spectral_plots``,
+``.fieldlines``, ``.fieldline_plots``, ``.pyvista_plots`` and ``.arrays``.
 
 Guides and the full reference: https://max-models.github.io/plasma-plots (for language models:
 https://max-models.github.io/plasma-plots/llms.txt).
@@ -193,8 +193,11 @@ Runs as is, on synthetic data:
 'PlotResult'
 """
 
-from . import output_accessors  # noqa: F401  (registers Output.plot, if struphy is installed)
+from . import (
+    output_accessors,  # noqa: F401  (registers Output.plot, if struphy is installed)
+)
 from .accessors import PlasmaAccessor
+from .amr import amr_cells, amr_to_grid, animate_amr, plot_amr
 from .arrays import repeat_periodic
 from .coils import from_boundary, from_coilset
 from .desc import from_desc
@@ -212,6 +215,10 @@ from .trees import animate_quadtree, plot_quadtree
 __all__ = [
     "SkippedPlot",
     "PlasmaAccessor",
+    "amr_cells",
+    "amr_to_grid",
+    "animate_amr",
+    "plot_amr",
     "figure",
     "from_boundary",
     "from_coilset",

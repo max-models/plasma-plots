@@ -1,0 +1,65 @@
+---
+title: Energy distributions
+description: Electron energy distributions as EEPF on a log scale, Maxwellian, Druyvesteyn and generalized fits with their temperatures, and the moments.
+---
+
+import PlotlyFigure from '@max-models/starlight-theme/components/PlotlyFigure.astro';
+
+A PIC code with collisions bins the kinetic energies of its electrons into an
+electron energy distribution function (EEDF) $f(\epsilon)$, the density per
+unit energy. Divided by $\sqrt{\epsilon}$ it is the energy probability
+function (EEPF) $g(\epsilon) = f(\epsilon)/\sqrt{\epsilon}$. For a Maxwellian,
+$\ln g$ is a straight line of slope $-1/T$. On a log scale, a tail depleted by
+inelastic collisions, a second temperature or a beam then stands out. The
+functions are in
+[`plasma_plots.distributions`](/plasma-plots/api/plasma_plots/distributions/).
+
+## EEPF and fits
+
+```python
+eedf.plasma.plot.energy_distribution(
+    fit=("maxwellian", "generalized"), window=(0.5, 15.0)
+)
+```
+
+`eedf` is a DataArray over an energy dimension (`energy`, `E`, `epsilon`,
+`eps` or `W`, or `dim=`). Pass `kind="eepf"` when it already holds $g$, and
+`show="eedf"` to draw $f$ instead. Every line is divided by its density
+$\int f\,d\epsilon$ (`normalize=False` keeps it as it is).
+
+The models are $g \propto \exp(-(\epsilon/\epsilon_0)^x)$: `"maxwellian"`
+($x = 1$), `"druyvesteyn"` ($x = 2$, elastic collisions in a field) and
+`"generalized"` ($x$ fitted). Each fit is the least squares of $\ln g$ over
+`window` (shaded). The legend gives each model's effective temperature
+$T = 2\langle\epsilon\rangle/3$. Here the fit below 15 eV finds the bulk
+temperature of 4 eV, and the tail above falls well below it.
+
+<PlotlyFigure src="/plotly/plotly_eedf.plotly.json" poster="/plotly/plotly_eedf.png" posterDark="/plotly/plotly_eedf.dark.png" />
+
+## Several regions
+
+```python
+regions.plasma.plot.energy_distribution(window=(0.5, 12.0))
+```
+
+One more dimension (leaves, regions, times) gives one line per value, each
+with its own fit in its color. Select any further dimensions by name, e.g.
+`t=-1`.
+
+<PlotlyFigure src="/plotly/plotly_eedf_regions.plotly.json" poster="/plotly/plotly_eedf_regions.png" posterDark="/plotly/plotly_eedf_regions.dark.png" />
+
+## Numbers
+
+```python
+fit = eedf.plasma.analysis.fit_energy_distribution(
+    model="generalized", window=(0.5, 15.0)
+)
+fit.temperature, fit.exponent, fit.residual
+eedf.plasma.analysis.energy_moments().temperature
+```
+
+`fit_energy_distribution` returns an `EnergyDistributionFit` with the exponent
+$x$, $\epsilon_0$, the model's mean energy and temperature, the rms residual of
+$\ln g$ and the fitted curve. `energy_moments` gives the density, the mean
+energy and $T_\mathrm{eff} = 2\langle\epsilon\rangle/3$ straight from the data,
+over every other dimension.

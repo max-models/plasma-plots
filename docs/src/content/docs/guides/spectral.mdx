@@ -3,6 +3,7 @@ title: Spectral analysis
 description: Frequency spectra, band filtering, mode numbers, eigenfunctions, spectrograms, cross-phases and growth rates from short records.
 ---
 
+import PlotlyFigure from '@max-models/starlight-theme/components/PlotlyFigure.astro';
 import PyVistaScene from '@max-models/starlight-theme/components/PyVistaScene.astro';
 import fig_tae_3d from '../../../assets/figures/spectral_tae_3d.png';
 
@@ -79,6 +80,27 @@ The plot averages over every dimension but `component`, marks the peaks with
 their refined frequencies, shades a filter band and draws reference lines:
 
 ![Power spectrum with two peaks, a filter band and the TAE estimate](../../../assets/figures/spectral_power.png)
+
+### In Hz, against a benchmark
+
+```python
+probe.plasma.plot.power_spectrum(
+    window="hann",
+    peaks=2,
+    ordinary=True,
+    omega_max=250e3,
+    frequencies={"benchmark": (41.1e3, 46.1e3)},
+)
+```
+
+`ordinary=True` draws the ordinary frequency $f = \omega/2\pi$, in Hz for a
+time in seconds. The peaks are then labeled in $f$, `omega_max`, `frequencies`
+and `band` pairs are in $f$ too, and `result.data["peaks"].f` holds the refined
+peak frequencies. A `(lo, hi)` pair in `frequencies` is shaded as a named band,
+e.g. the spread of a benchmark over several codes, while a single value stays a
+dotted line.
+
+<PlotlyFigure src="/plotly/plotly_spectral_benchmark.plotly.json" poster="/plotly/plotly_spectral_benchmark.png" posterDark="/plotly/plotly_spectral_benchmark.dark.png" />
 
 ## Filtering a frequency band
 
