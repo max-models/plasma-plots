@@ -1,0 +1,87 @@
+---
+title: Refined meshes
+description: The leaves of an adaptive mesh by level or rank, a field filled exactly on its leaves, the leaves over any slice, and a mesh that follows a drifting blob.
+---
+
+import PlotlyFigure from '@max-models/starlight-theme/components/PlotlyFigure.astro';
+
+An AMR code (a quadtree PIC code such as SAPIC, a block-structured code) covers
+its domain with rectangular leaves of several sizes. plasma-plots draws them
+from plain arrays: the corners of every leaf, and optionally its level, its
+owning rank and its particles. No reader of a code's files is needed. The
+functions are in [`plasma_plots.amr`](/plasma-plots/api/plasma_plots/amr/).
+
+## Leaves by level
+
+```python
+import plasma_plots
+
+cells = plasma_plots.amr_cells(boxes, ranks=owner, counts=particles)
+plasma_plots.plot_amr(cells, xlabel="$x$ [mm]", ylabel="$y$ [mm]")
+```
+
+`boxes` is an `(n, 4)` array of `(x0, y0, x1, y1)`. `amr_cells` also takes
+`lower=` and `upper=` corners, a Dataset with the variables `x0`, `y0`, `x1`,
+`y1` (and `level`, `rank`, `count`), or the leaves of a
+[quadtree](/plasma-plots/guides/trees/). Without `levels=`, the levels follow
+from the leaf sizes: halving the sides adds a level. `scale=1e3` turns leaves
+in m into mm. The outlines are colored by level, with one color per level.
+
+<PlotlyFigure src="/plotly/plotly_amr_levels.plotly.json" poster="/plotly/plotly_amr_levels.png" posterDark="/plotly/plotly_amr_levels.dark.png" />
+
+## Ranks
+
+```python
+plasma_plots.plot_amr(cells, color="rank", fill=True)
+```
+
+`color="rank"` colors by the owning MPI rank, and `color="count"` by the
+particles in each leaf. `fill=True` fills the leaves instead of coloring their
+outlines, which shows a domain decomposition at a glance. Here four ranks split
+the leaves along a Morton curve, each with about the same number of particles,
+so the ranks that hold the blob own only a small area.
+
+<PlotlyFigure src="/plotly/plotly_amr_ranks.plotly.json" poster="/plotly/plotly_amr_ranks.png" posterDark="/plotly/plotly_amr_ranks.dark.png" />
+
+## A field on the leaves
+
+```python
+plasma_plots.plot_amr(cells, density, log=True)
+```
+
+With one value per leaf, every leaf is filled with its value. The values are
+drawn on the rectilinear grid of all leaf edges, so each leaf shows exactly
+its own value, neither interpolated nor resampled. A DataArray's `label` and
+`units` name the color bar. `symmetric=True` centers a signed field on zero,
+and `outline_color="none"` leaves out the outlines.
+
+<PlotlyFigure src="/plotly/plotly_amr_density.plotly.json" poster="/plotly/plotly_amr_density.png" posterDark="/plotly/plotly_amr_density.dark.png" />
+
+## The leaves over any slice
+
+```python
+n = plasma_plots.amr_to_grid(cells, density)
+n.plasma.plot.slice(x="x", y="y", overlays={"cells": cells})
+```
+
+`amr_to_grid` puts a field on the leaves onto a uniform `(y, x)` DataArray at
+the finest level (or `level=`). A coarse leaf fills all the grid cells inside
+it, and finer leaves are averaged by area. Then every array plot works on the
+field: slices, lineouts, spectra. The `cells` overlay outlines the leaves on
+any slice, panel or animation. `cell_color` is a color, or `"level"`, `"rank"`
+or `"count"`. For an animation, pass one mesh per value of the sweep, or a dict
+of sweep values to meshes.
+
+<PlotlyFigure src="/plotly/plotly_amr_overlay.plotly.json" poster="/plotly/plotly_amr_overlay.png" posterDark="/plotly/plotly_amr_overlay.dark.png" />
+
+## Over time
+
+```python
+plasma_plots.animate_amr(meshes, densities, times=t, log=True)
+```
+
+One mesh per frame (the number of leaves may change), with optional values per
+frame. The color scale is fixed over the animation. The refinement follows the
+blob as it drifts. With `backend="plotly"` the frames get a slider.
+
+<PlotlyFigure src="/plotly/plotly_amr_movie.plotly.json" poster="/plotly/plotly_amr_movie.png" posterDark="/plotly/plotly_amr_movie.dark.png" />

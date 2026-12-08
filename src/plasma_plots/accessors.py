@@ -1085,6 +1085,7 @@ class ArrayPlots(_ArrayAccessor):
         frequencies: dict | None = None,
         logy: bool = True,
         omega_max: float | None = None,
+        ordinary: bool = False,
         ax=None,
         title: str | None = None,
         backend: Backend | None = None,
@@ -1093,7 +1094,8 @@ class ArrayPlots(_ArrayAccessor):
         """Plot the power per frequency bin, averaged over ``dims``.
 
         ``dims`` defaults to all but ``component``; optional peak labels, a shaded filter
-        ``band`` and reference ``frequencies``.
+        ``band`` and reference ``frequencies`` (lines, or bands for ``(lo, hi)`` pairs), over
+        ``ω`` or, with ``ordinary=True``, over ``f = ω / 2π``.
 
         Parameters
         ----------
@@ -1137,6 +1139,7 @@ class ArrayPlots(_ArrayAccessor):
             frequencies=frequencies,
             logy=logy,
             omega_max=omega_max,
+            ordinary=ordinary,
             ax=ax,
             title=title,
         )
@@ -1804,7 +1807,10 @@ class ArrayPlots(_ArrayAccessor):
             ``line_color`` and ``point_color`` (white by default, for dark colormaps);
             ``contour_labels=True`` writes the values on the contour lines, and ``geometry``
             draws shapes such as electrodes or walls on top (in ``geometry_color``, see
-            :mod:`plasma_plots.geometry`).
+            :mod:`plasma_plots.geometry`); ``cells`` outlines the leaves of a refined mesh
+            (anything :func:`~plasma_plots.amr.amr_cells` takes; for a sweep one mesh per value,
+            or a dict of sweep values to meshes) in ``cell_color`` (a color, or ``"level"``,
+            ``"rank"`` or ``"count"``) and ``cell_linewidth``.
         xlabel : str, optional
             The horizontal axis label. Default: the coordinate's name and units.
         ylabel : str, optional
@@ -3084,6 +3090,116 @@ class ArrayPlots(_ArrayAccessor):
             show_error=show_error,
             logx=logx,
             logy=logy,
+            title=title,
+        )
+
+    @with_backend
+    def energy_distribution(
+        self,
+        *,
+        dim: str | None = None,
+        kind: str = "eedf",
+        show: str = "eepf",
+        fit=("maxwellian",),
+        window: tuple[float | None, float | None] = (None, None),
+        normalize: bool = True,
+        logy: bool = True,
+        xlabel: str | None = None,
+        ax=None,
+        title: str | None = None,
+        backend: Backend | None = None,
+        **selection,
+    ):
+        """Plot this energy distribution as EEPF or EEDF, with Maxwellian or Druyvesteyn fits.
+
+        Parameters
+        ----------
+        **selection
+            Dimensions to select first, leaving the energy and at most one other (drawn as one
+            line each): an integer is a position, a float the nearest coordinate value.
+        backend : {"matplotlib", "plotly", "tikz"}, optional
+            Draw with Matplotlib, as an interactive Plotly figure, or as TikZ/pgfplots code for
+            LaTeX (in ``result.fig``; needs plotly or maxplotlib, see
+            :mod:`plasma_plots.plotly_backend` and :mod:`plasma_plots.tikz_backend`). Default:
+            the one set with :func:`plasma_plots.set_backend`, ``"matplotlib"`` unless changed.
+
+        Returns
+        -------
+        PlotResult
+            As :func:`plasma_plots.distributions.plot_energy_distribution`: the fits in
+            ``fit_results``.
+
+        See Also
+        --------
+        plasma_plots.distributions.plot_energy_distribution : The function behind this method.
+        ArrayAnalysis.fit_energy_distribution : One fit, without plotting it.
+        ArrayAnalysis.energy_moments : Density, mean energy and effective temperature.
+
+        Examples
+        --------
+        >>> eedf.plasma.plot.energy_distribution(fit=("maxwellian", "druyvesteyn"))
+        >>> eedf.plasma.plot.energy_distribution(window=(1.0, 20.0), t=-1)
+        """
+        from .distributions import plot_energy_distribution
+
+        return plot_energy_distribution(
+            self._time_selection(selection),
+            dim=dim,
+            kind=kind,
+            show=show,
+            fit=fit,
+            window=window,
+            normalize=normalize,
+            logy=logy,
+            xlabel=xlabel,
+            ax=ax,
+            title=title,
+        )
+
+    @with_backend
+    def load_balance(
+        self,
+        *,
+        rank: str = "rank",
+        show_ranks: bool | None = None,
+        title: str | None = None,
+        backend: Backend | None = None,
+        **selection,
+    ):
+        """Plot how this quantity is spread over MPI ranks: over time, or per rank.
+
+        Parameters
+        ----------
+        **selection
+            Dimensions to select first, leaving ``rank`` and optionally ``t``: an integer is a
+            position (``t=-1`` for bars of the last step), a float the nearest coordinate value.
+        backend : {"matplotlib", "plotly", "tikz"}, optional
+            Draw with Matplotlib, as an interactive Plotly figure, or as TikZ/pgfplots code for
+            LaTeX (in ``result.fig``; needs plotly or maxplotlib, see
+            :mod:`plasma_plots.plotly_backend` and :mod:`plasma_plots.tikz_backend`). Default:
+            the one set with :func:`plasma_plots.set_backend`, ``"matplotlib"`` unless changed.
+
+        Returns
+        -------
+        PlotResult
+            As :func:`plasma_plots.balance.plot_load_balance`.
+
+        See Also
+        --------
+        plasma_plots.balance.plot_load_balance : The function behind this method.
+        ArrayAnalysis.load_imbalance : The numbers.
+
+        Examples
+        --------
+        >>> particles.plasma.plot.load_balance()
+        >>> step_time.plasma.plot.load_balance(t=-1)
+        """
+        from .balance import plot_load_balance
+
+        return plot_load_balance(
+            self._time_selection(selection),
+            rank=rank,
+            show_ranks=show_ranks,
             title=title,
         )
 
@@ -4868,6 +4984,84 @@ class ArrayAnalysis(_ArrayAccessor):
             self._array, relative=relative, o_point=o_point, x_point=x_point
         )
 
+    def energy_moments(
+        self, *, dim: str | None = None, kind: str = "eedf"
+    ) -> xr.Dataset:
+        """Return the density, mean energy and effective temperature of this energy distribution.
+
+        Returns
+        -------
+        xarray.Dataset
+            ``density``, ``mean_energy`` and ``temperature`` (``2⟨ε⟩ / 3``) over the other
+            dimensions.
+
+        See Also
+        --------
+        plasma_plots.distributions.energy_moments : The function behind this method.
+
+        Examples
+        --------
+        >>> eedf.plasma.analysis.energy_moments().temperature
+        """
+        from .distributions import energy_moments
+
+        return energy_moments(self._array, dim=dim, kind=kind)
+
+    def fit_energy_distribution(
+        self,
+        *,
+        model: str = "maxwellian",
+        window: tuple[float | None, float | None] = (None, None),
+        dim: str | None = None,
+        kind: str = "eedf",
+    ):
+        """Fit a Maxwellian, Druyvesteyn or generalized distribution to this energy distribution.
+
+        Returns
+        -------
+        EnergyDistributionFit
+            The exponent, ``ε₀``, the model's mean energy and temperature, the residual and the
+            fitted curve.
+
+        See Also
+        --------
+        plasma_plots.distributions.fit_energy_distribution : The function behind this method.
+        ArrayPlots.energy_distribution : The distribution with the fits over it.
+
+        Examples
+        --------
+        >>> eedf.plasma.analysis.fit_energy_distribution(
+        ...     window=(1.0, 20.0)
+        ... ).temperature
+        """
+        from .distributions import fit_energy_distribution
+
+        return fit_energy_distribution(
+            self._array, model=model, window=window, dim=dim, kind=kind
+        )
+
+    def load_imbalance(self, *, rank: str = "rank") -> xr.Dataset:
+        """Return the spread of this quantity over MPI ranks: extremes, mean and imbalance.
+
+        Returns
+        -------
+        xarray.Dataset
+            ``min``, ``mean``, ``max``, ``total``, ``imbalance`` (``max / mean``) and
+            ``efficiency`` (``mean / max``) over the other dimensions.
+
+        See Also
+        --------
+        plasma_plots.balance.load_imbalance : The function behind this method.
+        ArrayPlots.load_balance : The plot.
+
+        Examples
+        --------
+        >>> particles.plasma.analysis.load_imbalance().imbalance.max()
+        """
+        from .balance import load_imbalance
+
+        return load_imbalance(self._array, rank=rank)
+
 
 @xr.register_dataarray_accessor("plasma")
 class PlasmaAccessor:
@@ -5259,6 +5453,43 @@ class DatasetAnalysis:
         from .analysis import loss_map
 
         return loss_map(self._dataset, x=x, y=y, t=t, absB=absB)
+
+    def energy_balance(
+        self,
+        *,
+        energy,
+        sources=None,
+        sinks=None,
+        cumulative: bool = False,
+    ) -> xr.Dataset:
+        """Return the energy balance of an open system, step by step, from these time series.
+
+        Returns
+        -------
+        xarray.Dataset
+            ``energy``, ``input``, ``output``, ``expected``, ``step_error``,
+            ``relative_step_error`` and ``drift`` over ``t``.
+
+        See Also
+        --------
+        plasma_plots.balance.energy_balance : The function behind this method.
+        DatasetPlots.energy_balance : The plot.
+
+        Examples
+        --------
+        >>> log.plasma.analysis.energy_balance(
+        ...     energy="energy", sources="source", sinks="wall_loss"
+        ... )
+        """
+        from .balance import energy_balance
+
+        return energy_balance(
+            self._dataset,
+            energy=energy,
+            sources=sources,
+            sinks=sinks,
+            cumulative=cumulative,
+        )
 
 
 class DatasetPlots:
@@ -6510,6 +6741,58 @@ class DatasetPlots:
             title=title,
             xlabel=xlabel,
             ylabel=ylabel,
+        )
+
+    @with_backend
+    def energy_balance(
+        self,
+        *,
+        energy,
+        sources=None,
+        sinks=None,
+        cumulative: bool = False,
+        tolerance: float | None = None,
+        show_terms: bool = True,
+        title: str | None = None,
+        backend: Backend | None = None,
+    ):
+        """Plot the energy balance of an open system: the energy, its sources and losses, the error.
+
+        Parameters
+        ----------
+        backend : {"matplotlib", "plotly", "tikz"}, optional
+            Draw with Matplotlib, as an interactive Plotly figure, or as TikZ/pgfplots code for
+            LaTeX (in ``result.fig``; needs plotly or maxplotlib, see
+            :mod:`plasma_plots.plotly_backend` and :mod:`plasma_plots.tikz_backend`). Default:
+            the one set with :func:`plasma_plots.set_backend`, ``"matplotlib"`` unless changed.
+
+        Returns
+        -------
+        PlotResult
+            As :func:`plasma_plots.balance.plot_energy_balance`.
+
+        See Also
+        --------
+        plasma_plots.balance.plot_energy_balance : The function behind this method.
+        DatasetAnalysis.energy_balance : The numbers.
+
+        Examples
+        --------
+        >>> log.plasma.plot.energy_balance(
+        ...     energy="energy", sources="source", sinks="wall_loss", tolerance=1e-10
+        ... )
+        """
+        from .balance import plot_energy_balance
+
+        return plot_energy_balance(
+            self._dataset,
+            energy=energy,
+            sources=sources,
+            sinks=sinks,
+            cumulative=cumulative,
+            tolerance=tolerance,
+            show_terms=show_terms,
+            title=title,
         )
 
 

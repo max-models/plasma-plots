@@ -3480,6 +3480,261 @@ try:
 except ImportError:
     print("skipped plotly_trees_walk.json (plotly unavailable)")
 
+# =============================================================================
+# Refined meshes: a drifting blob on a quadtree mesh, its ranks and density
+# =============================================================================
+from plasma_plots.amr import (  # noqa: E402
+    amr_cells,
+    amr_to_grid,
+    animate_amr,
+    plot_amr,
+)
+
+
+def blob_mesh(centre, *, max_level=6, tolerance=0.08):
+    """The leaves of a quadtree refined where a Gaussian blob varies, and the density there."""
+
+    def density(x, y):
+        r2 = (x - centre[0]) ** 2 + (y - centre[1]) ** 2
+        return 0.05 + np.exp(-r2 / (2 * 0.06**2))
+
+    leaves, stack = [], [((0.0, 0.0, 1.0, 1.0), 0)]
+    while stack:
+        (x0, y0, x1, y1), level = stack.pop()
+        xs, ys = np.meshgrid(np.linspace(x0, x1, 5), np.linspace(y0, y1, 5))
+        values = density(xs, ys)
+        if level < max_level and values.max() - values.min() > tolerance:
+            xm, ym = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+            for box in ((x0, y0, xm, ym), (xm, y0, x1, ym), (x0, ym, xm, y1)):
+                stack.append((box, level + 1))
+            stack.append(((xm, ym, x1, y1), level + 1))
+        else:
+            leaves.append((x0, y0, x1, y1, level))
+    leaves = np.array(leaves)
+    boxes = leaves[:, :4]  # a box of 1 mm
+    centres = 0.5 * (leaves[:, :2] + leaves[:, 2:4])
+    n = 1e17 * density(centres[:, 0], centres[:, 1])
+    # four ranks along a Morton curve, each with about the same number of particles
+    cells_at = np.minimum(
+        (centres * 2**max_level).astype(int), 2**max_level - 1
+    )
+    key = np.zeros(len(leaves), dtype=np.int64)
+    for bit in range(max_level):
+        key |= ((cells_at[:, 0] >> bit) & 1) << (2 * bit)
+        key |= ((cells_at[:, 1] >> bit) & 1) << (2 * bit + 1)
+    order = np.argsort(key)
+    work = (n * np.prod(leaves[:, 2:4] - leaves[:, :2], axis=1))[order]
+    ranks = np.empty(len(leaves), dtype=int)
+    ranks[order] = np.minimum(
+        (4 * np.cumsum(work) / work.sum()).astype(int), 3
+    )
+    counts = np.rint(work[np.argsort(order)] / work.sum() * 2e4).astype(int)
+    return (
+        amr_cells(boxes, levels=leaves[:, 4], ranks=ranks, counts=counts),
+        xr.DataArray(
+            n, dims="cell", attrs={"label": "$n_i$", "units": "m$^{-3}$"}
+        ),
+    )
+
+
+cells_amr, density_amr = blob_mesh((0.35, 0.45))
+axes_amr = {"xlabel": "$x$ [mm]", "ylabel": "$y$ [mm]"}
+try:
+    import plotly  # noqa: F401
+
+    save_interactive(
+        plot_amr(cells_amr, **axes_amr, backend="plotly"), "plotly_amr_levels"
+    )
+    save_interactive(
+        plot_amr(
+            cells_amr, color="rank", fill=True, **axes_amr, backend="plotly"
+        ),
+        "plotly_amr_ranks",
+    )
+    save_interactive(
+        plot_amr(
+            cells_amr, density_amr, log=True, **axes_amr, backend="plotly"
+        ),
+        "plotly_amr_density",
+    )
+    grid_amr = amr_to_grid(cells_amr, density_amr)
+    grid_amr.x.attrs.update(units="mm")
+    grid_amr.y.attrs.update(units="mm")
+    save_interactive(
+        grid_amr.plasma.plot.slice(
+            x="x",
+            y="y",
+            equal_aspect=True,
+            overlays={"cells": cells_amr, "cell_linewidth": 0.5},
+            backend="plotly",
+        ),
+        "plotly_amr_overlay",
+    )
+    times_amr = np.linspace(0.0, 1.0, 12)
+    frames_amr = [
+        blob_mesh((0.3 + 0.4 * s, 0.45 + 0.1 * s)) for s in times_amr
+    ]
+    save_interactive(
+        animate_amr(
+            [c for c, _ in frames_amr],
+            [n for _, n in frames_amr],
+            times=times_amr,
+            sweep=r"$\omega_{pe} t / 100$",
+            log=True,
+            **axes_amr,
+            backend="plotly",
+        ),
+        "plotly_amr_movie",
+    )
+except ImportError:
+    print("skipped plotly_amr_*.json (plotly unavailable)")
+
+# =============================================================================
+# Energy distributions: a Maxwellian with a depleted tail, and three regions
+# =============================================================================
+energy_ed = np.linspace(0.1, 40.0, 160)
+rng_ed = np.random.default_rng(3)
+
+
+def eedf_of(temperature, tail, noise):
+    """An EEDF in eV with a tail beyond 15 eV depleted by inelastic collisions."""
+    g = np.exp(-energy_ed / temperature) * np.where(
+        energy_ed > 15.0, np.exp(-(energy_ed - 15.0) / tail), 1.0
+    )
+    return (
+        np.sqrt(energy_ed)
+        * g
+        * (1.0 + noise * rng_ed.normal(size=energy_ed.size))
+    )
+
+
+energy_coord = (
+    "energy",
+    energy_ed,
+    {"long_name": r"$\epsilon$", "units": "eV"},
+)
+eedf_ed = xr.DataArray(
+    eedf_of(4.0, 3.0, 0.05),
+    dims="energy",
+    coords={"energy": energy_coord},
+    attrs={"label": "Electron energy distribution"},
+)
+regions_ed = xr.DataArray(
+    np.stack([eedf_of(t, 3.0, 0.05) for t in (2.5, 4.0, 6.0)]),
+    dims=("region", "energy"),
+    coords={
+        "region": ["bulk", "sheath edge", "spoke"],
+        "energy": energy_coord,
+    },
+    attrs={"label": "Electron energy distribution"},
+)
+try:
+    import plotly  # noqa: F401
+
+    save_interactive(
+        eedf_ed.plasma.plot.energy_distribution(
+            fit=("maxwellian", "generalized"),
+            window=(0.5, 15.0),
+            backend="plotly",
+        ),
+        "plotly_eedf",
+    )
+    save_interactive(
+        regions_ed.plasma.plot.energy_distribution(
+            window=(0.5, 12.0), backend="plotly"
+        ),
+        "plotly_eedf_regions",
+    )
+except ImportError:
+    print("skipped plotly_eedf*.json (plotly unavailable)")
+
+# =============================================================================
+# Balances: an open system's energy, and particles per rank
+# =============================================================================
+rng_bal = np.random.default_rng(4)
+t_bal = np.linspace(0.0, 20e-6, 401)
+source_bal = 4e-3 * (1.0 + 0.3 * np.sin(2 * np.pi * t_bal / 8e-6))
+loss_bal = 3e-3 * (1.0 + 0.2 * rng_bal.normal(size=t_bal.size))
+energy_bal = np.empty(t_bal.size)
+energy_bal[0] = 1.0
+for i in range(1, t_bal.size):  # each step closed to the tolerance 1e-10
+    energy_bal[i] = energy_bal[i - 1] + source_bal[i] - loss_bal[i]
+    energy_bal[i] += 3e-11 * rng_bal.normal() * energy_bal[i]
+log_bal = xr.Dataset(
+    {
+        "energy": ("t", energy_bal, {"label": "energy", "units": "J/m"}),
+        "source": ("t", source_bal, {"label": "source", "units": "J/m"}),
+        "wall_loss": ("t", loss_bal, {"label": "wall loss", "units": "J/m"}),
+    },
+    coords={"t": ("t", t_bal * 1e6, {"long_name": "$t$", "units": r"$\mu$s"})},
+)
+steps_bal = np.arange(60.0)
+drift_bal = np.clip((steps_bal - 25.0) / 35.0, 0.0, None)[:, None]
+particles_bal = xr.DataArray(
+    2.5e5
+    * (1.0 + 0.04 * rng_bal.normal(size=(60, 8)))
+    * (1.0 + 0.6 * drift_bal * (np.arange(8) == 5) - 0.1 * drift_bal),
+    dims=("t", "rank"),
+    coords={
+        "t": ("t", steps_bal, {"long_name": "step"}),
+        "rank": np.arange(8),
+    },
+    attrs={"label": "particles"},
+)
+try:
+    import plotly  # noqa: F401
+
+    save_interactive(
+        log_bal.plasma.plot.energy_balance(
+            energy="energy",
+            sources="source",
+            sinks="wall_loss",
+            tolerance=1e-10,
+            backend="plotly",
+        ),
+        "plotly_energy_balance",
+    )
+    save_interactive(
+        particles_bal.plasma.plot.load_balance(backend="plotly"),
+        "plotly_load_balance",
+    )
+except ImportError:
+    print("skipped plotly_*_balance.json (plotly unavailable)")
+
+# =============================================================================
+# A probe spectrum in Hz against the spread of a benchmark
+# =============================================================================
+t_pr = np.arange(0.0, 300e-6, 0.25e-6)
+rng_pr = np.random.default_rng(5)
+probe_pr = xr.DataArray(
+    1e16
+    * (
+        1.0
+        + 0.25 * np.sin(2 * np.pi * 43.8e3 * t_pr)
+        + 0.06 * np.sin(2 * np.pi * 131e3 * t_pr + 1.0)
+        + 0.05 * rng_pr.normal(size=t_pr.size)
+    ),
+    dims="t",
+    coords={"t": ("t", t_pr, {"units": "s"})},
+    attrs={"label": "$n_i$ at the probe", "units": "m$^{-3}$"},
+)
+try:
+    import plotly  # noqa: F401
+
+    save_interactive(
+        probe_pr.plasma.plot.power_spectrum(
+            window="hann",
+            peaks=2,
+            ordinary=True,
+            omega_max=250e3,
+            frequencies={"benchmark": (41.1e3, 46.1e3)},
+            backend="plotly",
+        ),
+        "plotly_spectral_benchmark",
+    )
+except ImportError:
+    print("skipped plotly_spectral_benchmark.json (plotly unavailable)")
+
 # an animated header picture from a travelling wave
 t_h = np.linspace(0.0, 1.0, 40)
 x_h = np.linspace(0.0, 4.0, 200)
