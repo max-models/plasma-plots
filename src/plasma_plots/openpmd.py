@@ -14,7 +14,8 @@ temporary folder with its ``openpmd-pipe`` first.
 * the dimension ``marker``, and ``t`` [s] with the ``iteration`` numbers beside it when more than
   one iteration is read;
 * the position components with their offsets added (``x``, ``y``, ``z``, or the record's own
-  component names, such as ImpactX's ``t``), the momentum as ``px``, ``py``, ``pz`` [kg m/s],
+  component names, ``position_t`` for ImpactX's ``t``, which the time takes), the momentum as
+  ``px``, ``py``, ``pz`` [kg m/s],
   and, where the species has a mass, the velocity ``vx``, ``vy``, ``vz`` [m/s]
   (relativistic: ``v = p / (m sqrt(1 + (p / m c)^2))``);
 * every other record by its openPMD name (``weighting``, ``charge``, ``mass``, ``id``; a vector
@@ -82,6 +83,8 @@ DERIVED_UNITS = {
 }
 #: How the particle records are named, labelled and described here.
 _POSITION = ("{c}", "${c}$", "position {c}")
+#: Names a position component cannot take: the Dataset's dimensions and coordinates.
+_TAKEN = ("t", "iteration", "marker", "species")
 _MOMENTUM = ("p{c}", "$p_{{{c}}}$", "momentum {c}")
 _VELOCITY = ("v{c}", "$v_{{{c}}}$", "velocity {c}")
 
@@ -341,6 +344,8 @@ def _species_variables(group) -> tuple[dict[str, np.ndarray], dict[str, dict]]:
             if name == "position":
                 values = values + offsets.get(component, 0.0)
                 key, label, long_name = (s.format(c=component) for s in _POSITION)
+                if key in _TAKEN:  # ImpactX's longitudinal position c (t - t_ref)
+                    key = f"position_{component}"
             elif name == "momentum":
                 key, label, long_name = (s.format(c=component) for s in _MOMENTUM)
             elif component:

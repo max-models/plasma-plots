@@ -378,6 +378,58 @@ def test_theta_mode_fields_by_mode_or_summed_at_an_angle(tmp_path) -> None:
         np.testing.assert_allclose(plane.sel(component="r").values, 0.0)
 
 
+def _impactx_monitor(path) -> None:
+    """A beam monitor as ImpactX 26.11 writes it: x, y, t relative to the reference particle."""
+    io = pytest.importorskip("openpmd_api")
+    series = io.Series(str(path), io.Access.create)
+    series.set_software("ImpactX", "26.11")
+    for step, (s_ref, ct_ref) in {1: (0.0, 0.0), 4: (0.5, 39.57)}.items():
+        it = series.iterations[step]
+        it.time = s_ref  # ImpactX stores s as the iteration's time
+        beam = it.particles["beam"]
+        beam.set_attribute("s_ref", s_ref)
+        beam.set_attribute("beta_gamma_ref", 0.0126)
+        n = 4
+        for c, values in {"x": np.arange(n) * 1e-3, "y": -np.arange(n) * 1e-3, "t": np.arange(n) * 1e-2}.items():  # fmt: skip
+            beam["position"][c].reset_dataset(io.Dataset(values.dtype, values.shape))
+            beam["position"][c].store_chunk(values)
+            beam["positionOffset"][c].reset_dataset(
+                io.Dataset(np.dtype("float64"), [n])
+            )
+            beam["positionOffset"][c].make_constant(ct_ref if c == "t" else 0.0)
+            momentum = np.full(n, {"x": 1e-3, "y": 2e-3, "t": -1e-4}[c])
+            beam["momentum"][c].reset_dataset(
+                io.Dataset(momentum.dtype, momentum.shape)
+            )
+            beam["momentum"][c].store_chunk(momentum)
+        beam["position"].unit_dimension = {io.Unit_Dimension.L: 1}
+        beam["positionOffset"].unit_dimension = {io.Unit_Dimension.L: 1}
+        for name, values in {
+            "weighting": np.full(n, 1.5e4), "qm": np.full(n, -1e-9),
+            "id": np.arange(n, dtype=np.uint64) + 1,
+        }.items():  # fmt: skip
+            component = beam[name][io.Record_Component.SCALAR]
+            component.reset_dataset(io.Dataset(values.dtype, values.shape))
+            component.store_chunk(values)
+        it.close()
+    series.close()
+
+
+def test_an_impactx_beam_monitor(tmp_path) -> None:
+    path = tmp_path / "m1.h5"
+    _impactx_monitor(path)
+    beam = plasma_plots.from_openpmd(path)
+    # ImpactX's position t (c times the time of flight) does not take the time's name
+    assert beam["t"].values == pytest.approx([0.0, 0.5])
+    assert beam["position_t"].values[1] == pytest.approx(39.57 + np.arange(4) * 1e-2)
+    assert beam["position_t"].attrs["units"] == "m"
+    assert beam["pt"].values[0] == pytest.approx(-1e-4)
+    assert beam["pt"].attrs["units"] == "1"  # normalised to the reference momentum
+    assert "vx" not in beam  # no mass
+    assert list(beam["id"].values) == [1, 2, 3, 4]
+    beam.plasma.plot.phase_space(x="x", v="px", t=-1)
+
+
 def test_errors_name_the_problem(tmp_path) -> None:
     pytest.importorskip("openpmd_api")
     with pytest.raises(ValueError, match="cannot convert the ADIOS2 file"):

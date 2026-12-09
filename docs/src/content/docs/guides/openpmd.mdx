@@ -48,13 +48,17 @@ iteration. A file of a file-based series finds the other files through the serie
 | openPMD | plasma-plots |
 |---|---|
 | iterations, their `time` × `timeUnitSI` | the dimension `t` [s], with `iteration` beside it; a single `iteration=` drops it |
-| `position` + `positionOffset`, times `unitSI` | `x`, `y`, `z` [m] (or the record's own component names, such as ImpactX's `t`) |
+| `position` + `positionOffset`, times `unitSI` | `x`, `y`, `z` [m] (or the record's own component names; ImpactX's `t`, the time of flight as c(t − t_ref), as `position_t`) |
 | `momentum` | `px`, `py`, `pz` [kg m/s] |
 | `momentum` and `mass` | the velocity `vx`, `vy`, `vz` [m/s], relativistic: `v = p / (m √(1 + (p/mc)²))` |
 | `weighting`, `charge`, `mass`, `id`, any other record | their openPMD names; a vector record `r` as `r_x`, ...; constant records filled in |
 | `macroWeighted` records | divided by `weighting^weightingPower`: every value per real particle |
 | `unitDimension` | the `units` attribute (`"kg m/s"`, `"V/m"`, `"C/m^3"`, ...), with a `label` and `long_name` |
 | several species | their markers one after the other, told apart by the variable `species` |
+
+ImpactX's beam monitors store the phase space relative to the reference particle: `x`, `y` and
+`position_t` in metres, the momenta `px`, `py`, `pt` normalised to the reference momentum (units
+`1`), and no mass, so no velocity.
 
 Markers with an `id` are matched by it from one iteration to the next; markers without one keep
 their place among their species' markers. A marker absent from an iteration, lost on a wall or
