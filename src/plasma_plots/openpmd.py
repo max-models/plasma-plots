@@ -1,11 +1,12 @@
-"""Read openPMD files into Datasets in plasma-plots' conventions.
+r"""Read openPMD files into Datasets in plasma-plots' conventions.
 
 `openPMD <https://www.openpmd.org>`_ is the file standard of WarpX, ImpactX, PIConGPU and other
 particle-in-cell and tracking codes: particle species and meshes per iteration, every record
 with its SI conversion (``unitSI``) and dimension (``unitDimension``). This module reads the HDF5
 form with h5py (``pip install "plasma-plots[openpmd]"``), with no dependency on the code that
-wrote it; ADIOS2 files (``.bp``) are converted first with openPMD-api's ``openpmd-pipe``
-(``openpmd-pipe --infile run.bp --outfile run.h5``).
+wrote it. ADIOS2 files (``.bp``, ``.bp4``, ``.bp5``, WarpX's and ImpactX's default) are read
+too when openPMD-api is installed (``pip install openpmd-api``): they are converted to HDF5 in a
+temporary folder with its ``openpmd-pipe`` first.
 
 :func:`from_openpmd` returns the particles as a marker Dataset, the layout that
 ``markers.plasma.plot.phase_space`` and ``.scatter`` read:
@@ -30,7 +31,10 @@ marker of every iteration is the same row. A marker missing from an iteration is
 dimensions (named by ``axisLabels``) with coordinates in m, a vector record along
 ``component`` when its components share their staggering, and its components as separate
 variables (``E_x``, ...) when they do not, each on coordinates offset by its ``position``
-(``x_0.5`` for half a cell).
+(``x_0.5`` for half a cell). In ``thetaMode`` geometry (WarpX's RZ, FBPIC) a record holds the
+azimuthal modes of the field; ``theta=`` sums them in the half plane at that angle,
+:math:`F(r, z, \theta) = F_0 + \sum_m (F_{2m-1} \cos m\theta + F_{2m} \sin m\theta)`, the sum of
+openPMD-viewer.
 
 Examples
 --------
@@ -43,11 +47,16 @@ Examples
 >>> both.plasma.plot.phase_space(x="z", v="vz", species="species")
 >>> fields = plasma_plots.openpmd_meshes("diags/simData_%T.h5", iteration=-1)
 >>> fields.E.sel(component="z").plasma.plot.slice()
+>>> rz = plasma_plots.openpmd_meshes("diags/diag1/openpmd_%06T.bp", theta=0.0)
 """
 
 from __future__ import annotations
 
+import importlib.util
 import re
+import subprocess
+import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -133,6 +142,42 @@ def _h5py():
     return h5py
 
 
+#: The extensions of ADIOS2 files (folders, in fact).
+ADIOS2_SUFFIXES = (".bp", ".bp4", ".bp5")
+
+
+def _adios2_to_hdf5(text: str, folder: Path) -> Path:
+    """Convert an ADIOS2 series to one group-based HDF5 file in ``folder`` with openpmd-pipe."""
+    if importlib.util.find_spec("openpmd_api") is None:
+        raise ValueError(
+            f"{text} is an ADIOS2 file; reading it needs openPMD-api (pip install openpmd-api), "
+            f"or convert it to HDF5 first: openpmd-pipe --infile {text} --outfile "
+            f"{Path(text).stem.replace('%', '')}.h5"
+        )
+    target = folder / "series.h5"
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "openpmd_api.pipe",
+            "--infile",
+            text,
+            "--outfile",
+            str(target),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0 or not target.exists():
+        message = (done.stderr or done.stdout).strip().splitlines()[-3:]
+        raise ValueError(
+            f"cannot convert the ADIOS2 file {text} with openpmd-pipe: "
+            + " ".join(message)
+        )
+    return target
+
+
 def _pattern(text: str) -> tuple[re.Pattern, str]:
     """A regular expression for an iteration's file name pattern (``%T``, ``%06T``)."""
     match = re.search(r"%0?(\d*)T", text)
@@ -181,11 +226,12 @@ class _Series:
     def __init__(self, path: str | Path) -> None:
         h5py = _h5py()
         text = str(path)
-        if text.endswith(".bp") or text.endswith(".bp4") or text.endswith(".bp5"):
-            raise ValueError(
-                f"{text} is an ADIOS2 file; convert it to HDF5 first: "
-                f"openpmd-pipe --infile {text} --outfile {Path(text).stem}.h5"
+        if text.rstrip("/").endswith(ADIOS2_SUFFIXES):
+            # the HDF5 copy lives as long as the series
+            self._converted = tempfile.TemporaryDirectory(
+                prefix="plasma_plots_openpmd_"
             )
+            text = str(_adios2_to_hdf5(text.rstrip("/"), Path(self._converted.name)))
         if "%" in Path(text).name:
             files = self._matching(Path(text).parent, Path(text).name)
         elif Path(text).is_dir():
@@ -397,7 +443,8 @@ def from_openpmd(
     Raises
     ------
     ValueError
-        If the file is not openPMD, is ADIOS2, or holds none of the species.
+        If the file is not openPMD, an ADIOS2 file cannot be converted, or the file holds
+        none of the species.
     """
     h5py = _h5py()
     series = _Series(path)
@@ -473,7 +520,15 @@ def from_openpmd(
     return dataset
 
 
-def _mesh(item, name: str) -> dict[str, xr.DataArray]:
+def _mode_sum(values: np.ndarray, theta: float) -> np.ndarray:
+    """The azimuthal modes ``(2 M - 1, ...)`` of a thetaMode record summed at ``theta``."""
+    weights = [1.0]
+    for m in range(1, (values.shape[0] - 1) // 2 + 1):
+        weights += [np.cos(m * theta), np.sin(m * theta)]
+    return np.tensordot(np.array(weights), values, axes=(0, 0))
+
+
+def _mesh(item, name: str, theta: float | None = None) -> dict[str, xr.DataArray]:
     """The variables of one mesh record: one along ``component``, or one per component."""
     h5py = _h5py()
     attrs = dict(item.attrs)
@@ -505,8 +560,13 @@ def _mesh(item, name: str) -> dict[str, xr.DataArray]:
         values = values * float(np.asarray(data.attrs.get("unitSI", 1.0)))
         spatial = values.shape[-len(labels) :] if labels else values.shape
         dims, coords = [], {}
+        extra = {}
         if geometry == "thetaMode" and values.ndim == len(labels) + 1:
-            dims.append("mode")
+            if theta is None:
+                dims.append("mode")
+            else:
+                values = _mode_sum(values, float(theta))
+                extra["theta"] = float(theta)
         for axis, label in enumerate(labels):
             stagger = float(position[axis]) if axis < position.size else 0.0
             dim = label if stagger == 0.0 else f"{label}_{stagger:g}"
@@ -527,6 +587,7 @@ def _mesh(item, name: str) -> dict[str, xr.DataArray]:
                 "long_name": name if not component else f"{name} {component}",
                 "geometry": geometry,
                 "position": position,
+                **extra,
             },
         )
     if list(arrays) == [""]:
@@ -550,6 +611,7 @@ def openpmd_meshes(
     *,
     names: str | Sequence[str] | None = None,
     iteration: int = -1,
+    theta: float | None = None,
 ) -> xr.Dataset:
     """Read the mesh records of one iteration of an openPMD series.
 
@@ -563,13 +625,19 @@ def openpmd_meshes(
         The records (``"E"``, ``"rho"``, ...). Default: all of them.
     iteration : int, optional
         The iteration number, or a negative index from the last. Default: the last.
+    theta : float, optional
+        For ``thetaMode`` records: the angle [rad] of the half plane to sum the azimuthal
+        modes in (``theta + pi`` gives the other half). The components stay cylindrical
+        (``r``, ``t``, ``z``). Default: the modes as stored.
 
     Returns
     -------
     xarray.Dataset
         The records on their grids, with ``t`` and ``iteration`` as scalar coordinates. In
-        ``thetaMode`` geometry the first dimension is ``mode``, the azimuthal modes' real and
-        imaginary parts as openPMD stores them.
+        ``thetaMode`` geometry without ``theta`` the first dimension is ``mode``: the
+        azimuthal modes' parts as openPMD stores them, ``m = 0``, then the cosine and sine
+        parts of ``m = 1, 2, ...``; with ``theta`` the summed field, with the angle in the
+        attribute ``theta``.
 
     Raises
     ------
@@ -593,7 +661,7 @@ def openpmd_meshes(
                 f"iteration {number} has no meshes {wanted or ''}; it has {available}"
             )
         for name in chosen:
-            variables.update(_mesh(meshes[name], name))
+            variables.update(_mesh(meshes[name], name, theta))
     dataset = xr.Dataset(variables)
     return dataset.assign_coords(
         t=((), time, {"units": "s", "label": "$t$", "long_name": "time"}),

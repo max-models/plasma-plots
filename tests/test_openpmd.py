@@ -10,6 +10,7 @@ import matplotlib
 matplotlib.use("Agg")
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
+import xarray as xr  # noqa: E402
 
 import plasma_plots  # noqa: E402
 from plasma_plots.openpmd import SPEED_OF_LIGHT, units_of  # noqa: E402
@@ -296,8 +297,90 @@ def test_a_hand_written_file(tmp_path) -> None:
     assert phi.transpose("x", "z").values == pytest.approx(np.arange(6.0).reshape(3, 2))
 
 
+def _adios2():
+    io = pytest.importorskip("openpmd_api")
+    if not io.variants.get("adios2"):  # pragma: no cover - the wheels have ADIOS2
+        pytest.skip("openPMD-api without ADIOS2")
+    return io
+
+
+@pytest.mark.parametrize("encoding", ["groupBased", "fileBased"])
+def test_an_adios2_series_reads_like_hdf5(tmp_path, encoding) -> None:
+    _adios2()
+    name = "data.bp" if encoding == "groupBased" else "data_%T.bp"
+    _write_series(tmp_path / name, encoding=encoding)
+    _write_series(tmp_path / "data.h5")
+    markers = plasma_plots.from_openpmd(tmp_path / name)
+    xr.testing.assert_identical(
+        markers, plasma_plots.from_openpmd(tmp_path / "data.h5")
+    )
+    fields = plasma_plots.openpmd_meshes(tmp_path / name, iteration=100)
+    xr.testing.assert_identical(
+        fields, plasma_plots.openpmd_meshes(tmp_path / "data.h5", iteration=100)
+    )
+
+
+def test_an_adios2_file_needs_openpmd_api(tmp_path, monkeypatch) -> None:
+    from plasma_plots import openpmd
+
+    monkeypatch.setattr(openpmd.importlib.util, "find_spec", lambda name: None)
+    with pytest.raises(ValueError, match="needs openPMD-api"):
+        plasma_plots.from_openpmd(tmp_path / "run.bp")
+
+
+def _theta_mode(path, nr=4, nz=3) -> None:
+    """E_z in two azimuthal modes: F_0 = 1, cos and sin parts of m = 1 r and 2 r."""
+    io = pytest.importorskip("openpmd_api")
+    series = io.Series(str(path), io.Access.create)
+    it = series.iterations[0]
+    field = it.meshes["E"]
+    field.geometry = io.Geometry.thetaMode
+    field.geometry_parameters = "m=2;imag=+"
+    field.axis_labels = ["r", "z"]
+    field.grid_spacing = [0.5, 1.0]
+    field.grid_global_offset = [0.0, 0.0]
+    field.unit_dimension = {
+        io.Unit_Dimension.L: 1, io.Unit_Dimension.M: 1, io.Unit_Dimension.T: -3,
+        io.Unit_Dimension.I: -1,
+    }  # fmt: skip
+    r = (np.arange(nr) * 0.5)[:, None] * np.ones(nz)
+    modes = np.stack([np.ones((nr, nz)), r, 2.0 * r])
+    for c, scale in {"r": 0.0, "t": 0.0, "z": 1.0}.items():
+        values = np.ascontiguousarray(scale * modes)
+        field[c].reset_dataset(io.Dataset(values.dtype, values.shape))
+        field[c].store_chunk(values)
+        field[c].position = [0.0, 0.0]
+    it.close()
+    series.close()
+
+
+def test_theta_mode_fields_by_mode_or_summed_at_an_angle(tmp_path) -> None:
+    path = tmp_path / "rz.h5"
+    _theta_mode(path)
+    modes = plasma_plots.openpmd_meshes(path)
+    assert modes.E.dims == ("component", "mode", "r", "z")
+    assert modes.E.attrs["geometry"] == "thetaMode"
+    r = modes.r.values[:, None]
+    for theta, expected in [
+        (0.0, 1.0 + r),
+        (np.pi / 2, 1.0 + 2.0 * r),
+        (np.pi, 1.0 - r),
+        (np.pi / 6, 1.0 + r * np.cos(np.pi / 6) + 2.0 * r * np.sin(np.pi / 6)),
+    ]:
+        plane = plasma_plots.openpmd_meshes(path, theta=theta).E
+        assert plane.dims == ("component", "r", "z")
+        assert plane.attrs["theta"] == theta
+        np.testing.assert_allclose(
+            plane.sel(component="z").values,
+            np.broadcast_to(expected, (4, 3)),
+            atol=1e-14,
+        )
+        np.testing.assert_allclose(plane.sel(component="r").values, 0.0)
+
+
 def test_errors_name_the_problem(tmp_path) -> None:
-    with pytest.raises(ValueError, match="ADIOS2"):
+    pytest.importorskip("openpmd_api")
+    with pytest.raises(ValueError, match="cannot convert the ADIOS2 file"):
         plasma_plots.from_openpmd(tmp_path / "run.bp")
     plain = tmp_path / "plain.h5"
     with h5py.File(plain, "w") as h5:

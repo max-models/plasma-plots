@@ -27,8 +27,17 @@ fields.rho.plasma.plot.slice(x="z")
 ```
 
 The reader needs only h5py (`pip install "plasma-plots[openpmd]"`), not the code that wrote the
-file nor openPMD-api. It reads the HDF5 form; convert an ADIOS2 series (`.bp`) first with
-openPMD-api's `openpmd-pipe --infile run.bp --outfile run_%T.h5`.
+file. It reads the HDF5 form, and ADIOS2 series (`.bp`, `.bp4`, `.bp5`, the default of WarpX and
+ImpactX) when openPMD-api is installed (`pip install openpmd-api`): it converts them to HDF5 in a
+temporary folder with openPMD-api's `openpmd-pipe` first, so a large series takes a while and
+the disk space of its HDF5 copy.
+
+```python
+markers = plasma_plots.from_openpmd("diags/diag1/openpmd_%06T.bp")
+```
+
+The max-models codes write their markers as openPMD with takeout (`takeout.openpmd`: beam
+markers and marker samples), so the same reader plots them next to the other codes' runs.
 
 ## Particles
 
@@ -81,8 +90,18 @@ dimensions named by `axisLabels`, with coordinates in metres from `gridGlobalOff
 `gridSpacing`; `dataOrder="F"` files are read with their labels reversed. A vector record whose
 components share their staggering is one variable along `component`; on a staggered (Yee) grid
 its components are separate variables (`E_x`, `E_z`), each on coordinates shifted by its
-`position` (`x_0.5` for half a cell). In `thetaMode` geometry the first dimension is `mode`, the
-azimuthal modes as openPMD stores them.
+`position` (`x_0.5` for half a cell).
+
+In `thetaMode` geometry (WarpX's RZ, FBPIC) a record holds the azimuthal modes of the field
+along a first dimension `mode`: `m = 0`, then the cosine and sine parts of `m = 1, 2, ...`, as
+openPMD stores them. `theta=` sums the modes in the half plane at that angle, as openPMD-viewer
+does, $F(r, z, \theta) = F_0 + \sum_m (F_{2m-1} \cos m\theta + F_{2m} \sin m\theta)$; the
+components stay cylindrical (`r`, `t`, `z`), and `theta + π` gives the other half of the plane:
+
+```python
+plane = plasma_plots.openpmd_meshes("diags/diag1/openpmd_%06T.bp", theta=0.0)
+plane.E.sel(component="z").plasma.plot.slice(x="z")
+```
 
 ```python
 fields = plasma_plots.openpmd_meshes(path, iteration=0)
