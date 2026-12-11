@@ -387,6 +387,10 @@ sheet = sheaths.kinetic_sheath(
 sheet.wall_potential, sheet.minimum_potential, sheet.profile()["sheath"]["x"]
 # planar, any charge and mass; optional injection speed
 sheaths.child_langmuir(1e4, 1e-2, mass=parameters.proton_mass)
+# several species: He+ with Mo+ and Mo2+ (weights sqrt(m/Z) on the space charge)
+sheaths.child_langmuir_mixture(
+    800.0, 1e-3, [0.5, 0.35, 0.15], [6.6e-27, 1.6e-25, 1.6e-25], [1, 1, 2]
+)
 # the limit of an injected beam, and a finite strip or disc emitter
 sheaths.jaffe_limit(100.0, 1e-3, 1e6)
 sheaths.child_langmuir_emitter(100.0, 1e-3, width=1e-3)

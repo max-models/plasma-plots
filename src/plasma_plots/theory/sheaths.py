@@ -12,7 +12,8 @@ Contents
   and sheath of a planar source with several ion species and wall emission (virtual
   cathode included).
 * **Space-charge-limited flow**: :func:`child_langmuir` (planar, with an optional injection
-  speed), :func:`jaffe_limit` (planar, the limit of an injected beam),
+  speed), :func:`child_langmuir_mixture` (several species, e.g. gas and metal ions),
+  :func:`jaffe_limit` (planar, the limit of an injected beam),
   :func:`child_langmuir_emitter` (a finite strip or disc) and :func:`langmuir_blodgett`
   (coaxial cylinders and concentric spheres).
 * **Probes**: :func:`oml_current` and :func:`ion_saturation_current`.
@@ -975,6 +976,112 @@ def child_langmuir(
         * (s + 3 * w0) ** 2
         / np.square(gap)
     )
+
+
+def child_langmuir_mixture(
+    voltage,
+    gap,
+    fractions,
+    masses,
+    charge_numbers=1,
+    initial_velocities=0.0,
+):
+    """Compute the space-charge-limited current density of several species together.
+
+    Species j carries the share f_j of the current density J, with charge Z_j e and mass
+    m_j. All start at the emitter with zero field there. For species starting at rest,
+    Poisson's equation gives
+
+    Σ_j J_j √(m_j / (2 Z_j e)) = (4/9) ε₀ V^{3/2} / d²,
+
+    so each species weighs on the space charge as √(m_j / Z_j). For one species this is
+    :func:`child_langmuir`. With injection speeds v_j the first integral is
+    ½ (dφ/dx)² = (J/ε₀) Σ_j f_j (m_j / (Z_j e)) (v_j(φ) − v_j), with
+    v_j(φ) = √(v_j² + 2 Z_j e φ / m_j), and d is integrated numerically.
+
+    The thickness of a sheath that carries J over the drop V follows from J ∝ 1/d²:
+    d = gap × √(J_mixture(V, gap) / J), for any ``gap``.
+
+    Parameters
+    ----------
+    voltage : float or array_like
+        Accelerating voltage V across the gap, in V.
+    gap : float or array_like
+        Gap width d, in m.
+    fractions : array_like
+        The share f_j of the current density each species carries (normalized here).
+    masses : array_like
+        Masses m_j, in kg.
+    charge_numbers : int or array_like, optional
+        Charge numbers Z_j. Default: ``1``.
+    initial_velocities : float or array_like, optional
+        Injection speeds v_j, in m/s. Default: ``0``.
+
+    Returns
+    -------
+    float or numpy.ndarray
+        The total current density J, in A/m².
+
+    Raises
+    ------
+    ValueError
+        If the fractions are negative or all zero, or a mass or charge number is not
+        positive.
+
+    References
+    ----------
+    C. Costin and T. M. Minea, Sci. Rep. 13, 15883 (2023), use the one-species law for the
+    cathode sheath of a magnetron and note that metal and multiply charged ions in HiPIMS
+    call for revising it. The mixture law follows from Poisson's equation with
+    ρ = Σ_j J_j / v_j(φ), as in :func:`child_langmuir`.
+
+    Examples
+    --------
+    A He⁺ sheath at 800 V over 1 mm, and the same with half of the current carried by Mo⁺
+    (35 %) and Mo²⁺ (15 %):
+
+    >>> u = 1.66053906660e-27
+    >>> he = child_langmuir(800.0, 1e-3, mass=4.0026 * u)
+    >>> mix = child_langmuir_mixture(
+    ...     800.0,
+    ...     1e-3,
+    ...     [0.5, 0.35, 0.15],
+    ...     np.array([4.0026, 95.95, 95.95]) * u,
+    ...     [1, 1, 2],
+    ... )
+    >>> print(f"{mix / he:.4f}")
+    0.3659
+    """
+    f, m, z, v0 = (
+        np.atleast_1d(_array(a))
+        for a in np.broadcast_arrays(
+            fractions, masses, charge_numbers, initial_velocities
+        )
+    )
+    if np.any(f < 0) or not np.sum(f) > 0 or np.any(m <= 0) or np.any(z <= 0):
+        raise ValueError(
+            "fractions must be >= 0 and not all zero, masses and charges > 0"
+        )
+    f = f / np.sum(f)
+    nodes, weights = np.polynomial.legendre.leggauss(64)
+    t = 0.5 * (nodes + 1.0)
+
+    def width_integral(v):
+        # ∫_0^V dφ / √(2 G(φ)) with φ = V t⁴, which removes the end-point singularity
+        phi = v * t**4
+        speed = np.sqrt(
+            v0[:, None] ** 2 + 2 * z[:, None] * _e * phi[None, :] / m[:, None]
+        )
+        g = (
+            np.sum((f * m / (z * _e))[:, None] * (speed - v0[:, None]), axis=0)
+            / vacuum_permittivity
+        )
+        integrand = 4 * v * t**3 / np.sqrt(2 * g)
+        return 0.5 * np.sum(weights * integrand)
+
+    volts = np.abs(_array(voltage))
+    integral = np.vectorize(width_integral, otypes=[float])(volts)
+    return _out(integral**2 / np.square(_array(gap)))
 
 
 def jaffe_limit(
