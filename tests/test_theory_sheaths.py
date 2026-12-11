@@ -657,3 +657,66 @@ def test_kinetic_sheath_errors():
         sh.kinetic_sheath(1.0, N_SOURCE, -0.8)
     with pytest.raises(ValueError, match="positive"):
         sh.kinetic_sheath(1.0, N_SOURCE, 0.8, secondary_yield=-0.1)
+
+
+# ---------------------------------------------------------------------------------------------
+# Child–Langmuir with several species
+# ---------------------------------------------------------------------------------------------
+U = 1.66053906660e-27
+MASSES = np.array([4.0026, 95.95, 95.95]) * U
+CHARGES = np.array([1, 1, 2])
+
+
+@pytest.mark.parametrize(
+    ("mass", "charge", "speed"),
+    [(4.0026 * U, 1, 0.0), (95.95 * U, 2, 0.0), (4.0026 * U, 1, 2e4), (ME, 1, 1e6)],
+)
+def test_child_langmuir_mixture_of_one_species(mass, charge, speed):
+    one = sh.child_langmuir(
+        800.0, 1e-3, mass=mass, charge=charge * E, initial_velocity=speed
+    )
+    mix = sh.child_langmuir_mixture(800.0, 1e-3, [1.0], [mass], [charge], [speed])
+    assert mix == pytest.approx(one, rel=1e-9)
+
+
+def test_child_langmuir_mixture_weighs_species_by_root_mass_over_charge():
+    # from rest: Σ J_j √(m_j / (2 Z_j e)) = (4/9) ε₀ V^{3/2} / d²
+    shares = np.array([0.5, 0.35, 0.15])
+    total = sh.child_langmuir_mixture(800.0, 1e-3, shares, MASSES, CHARGES)
+    weighted = np.sum(total * shares * np.sqrt(MASSES / (2 * CHARGES * E)))
+    assert weighted == pytest.approx(4 / 9 * EPS0 * 800.0**1.5 / 1e-6, rel=1e-9)
+    # a species split in two is the same species
+    split = sh.child_langmuir_mixture(
+        800.0, 1e-3, [0.25, 0.25, 0.5], MASSES[[0, 0, 1]], CHARGES[[0, 0, 1]], 3e3
+    )
+    whole = sh.child_langmuir_mixture(
+        800.0, 1e-3, [0.5, 0.5], MASSES[:2], CHARGES[:2], 3e3
+    )
+    assert split == pytest.approx(whole, rel=1e-9)
+    # metal ions lower the current the sheath passes; injection raises it
+    assert total < sh.child_langmuir(800.0, 1e-3, mass=MASSES[0])
+    assert sh.child_langmuir_mixture(800.0, 1e-3, shares, MASSES, CHARGES, 1e4) > total
+
+
+def test_child_langmuir_mixture_broadcasts_and_scales():
+    voltages = np.array([100.0, 400.0])
+    gaps = np.array([1e-3, 2e-3])
+    out = sh.child_langmuir_mixture(voltages, gaps, [0.5, 0.5], MASSES[:2])
+    assert out.shape == (2,)
+    assert out[1] / out[0] == pytest.approx(4.0**1.5 / 4.0, rel=1e-9)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"fractions": [-0.1, 1.0]},
+        {"fractions": [0.0, 0.0]},
+        {"masses": [0.0, MASSES[0]]},
+        {"charge_numbers": [0, 1]},
+    ],
+)
+def test_child_langmuir_mixture_errors(kwargs):
+    args = {"fractions": [0.5, 0.5], "masses": MASSES[:2], "charge_numbers": [1, 1]}
+    args.update(kwargs)
+    with pytest.raises(ValueError, match="fractions"):
+        sh.child_langmuir_mixture(100.0, 1e-3, **args)
