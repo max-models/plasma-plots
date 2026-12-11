@@ -10,7 +10,9 @@ Contents
 * **Sheaths**: :func:`bohm_speed`, :func:`bohm_current_density`, :func:`floating_potential`,
   :func:`sheath_width`.
 * **Space-charge-limited flow**: :func:`child_langmuir` (planar, with an optional injection
-  speed) and :func:`langmuir_blodgett` (coaxial cylinders and concentric spheres).
+  speed), :func:`jaffe_limit` (planar, the limit of an injected beam),
+  :func:`child_langmuir_emitter` (a finite strip or disc) and :func:`langmuir_blodgett`
+  (coaxial cylinders and concentric spheres).
 * **Probes**: :func:`oml_current` and :func:`ion_saturation_current`.
 * **Transport and breakdown**: :func:`ambipolar_diffusion`, :func:`bohm_diffusion`,
   :func:`paschen_breakdown` and :func:`mean_free_path`.
@@ -357,12 +359,14 @@ def child_langmuir(
     """Compute the space-charge-limited current density J of a planar diode.
 
     For particles starting at rest, J = (4/9) ε₀ √(2|q|/m) V^{3/2} / d². Particles injected with
-    the speed v₀ into a space-charge-limited gap (zero field at the emitter) carry
+    the speed v₀ carry, when the field at the emitter is zero,
 
     J = (4/9) ε₀ √(2|q|/m) S (S + 3 w₀)² / d²,  w₀ = v₀ √(m/(2|q|)),  S = √(w₀² + V) − w₀,
 
     which is the Child–Langmuir law for v₀ = 0 and the space-charge-free 2 ε₀ v₀ V / d² for large
-    v₀.
+    v₀. For v₀ > 0 this is not the largest current the gap passes: a potential dip in front of
+    the emitter lets more through, up to the limit of :func:`jaffe_limit` (1.0995 J_CL against
+    1.0963 J_CL here at an injection energy of 10⁻³ eV, 31.1 against 6.6 at 2 eV).
 
     Parameters
     ----------
@@ -413,6 +417,124 @@ def child_langmuir(
         * (s + 3 * w0) ** 2
         / np.square(gap)
     )
+
+
+def jaffe_limit(
+    voltage, gap, initial_velocity, mass=electron_mass, charge=elementary_charge
+):
+    """Compute the largest current density a planar diode passes for an injected beam.
+
+    A mono-energetic beam injected with the speed v₀ (energy ε e V, ε = m v₀² / (2 |q| V)) carries
+    at most
+
+    J = J_CL (√(1 + ε) + √ε)³,
+
+    with J_CL the Child–Langmuir law of :func:`child_langmuir` for particles at rest. At this
+    current a potential dip of depth ε V forms in front of the emitter: the beam is just
+    stopped there, and a larger current forms a virtual cathode that turns part of it back.
+
+    Parameters
+    ----------
+    voltage : float or array_like
+        Accelerating voltage V across the gap, in V.
+    gap : float or array_like
+        Gap width d, in m.
+    initial_velocity : float or array_like
+        Injection speed v₀ along the gap, in m/s.
+    mass : float or array_like, optional
+        Particle mass m, in kg. Default: the electron mass.
+    charge : float or array_like, optional
+        Particle charge q, in C (its sign doesn't matter). Default: e.
+
+    Returns
+    -------
+    float or numpy.ndarray
+        J, in A/m².
+
+    References
+    ----------
+    G. Jaffé, Phys. Rev. 65, 91 (1944). The values 1.0995 J_CL at ε = 10⁻³ and 31.14 J_CL at
+    ε = 2 are quoted by Y. Y. Lau, D. Li and D. P. Chernin, Phys. Plasmas 30, 093104 (2023).
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from scipy import constants
+    >>> v0 = np.sqrt(2 * constants.e * 0.1 / constants.m_e)  # 0.1 eV electrons
+    >>> print(f"{jaffe_limit(100.0, 1e-3, v0) / child_langmuir(100.0, 1e-3):.4f}")
+    1.0995
+    """
+    v = np.abs(_array(voltage))
+    q = np.abs(_array(charge))
+    eps = _array(mass) * np.square(_array(initial_velocity)) / (2 * q * v)
+    factor = (np.sqrt(1 + eps) + np.sqrt(eps)) ** 3
+    return _out(factor * _array(child_langmuir(voltage, gap, mass=mass, charge=charge)))
+
+
+def child_langmuir_emitter(
+    voltage,
+    gap,
+    width=None,
+    radius=None,
+    mass=electron_mass,
+    charge=elementary_charge,
+):
+    """Compute the mean space-charge-limited current density of a finite planar emitter.
+
+    Only a part of the cathode emits, particles start at rest, and the emission is uniform
+    over it. The mean current density over the emitter exceeds the 1D law J_CL of
+    :func:`child_langmuir`:
+
+    - a strip of width W: J = J_CL (1 + d / (π W));
+    - a disc of radius R: J = J_CL (1 + d / (4 R)).
+
+    The law holds for W or R down to about d / 10 (Lau, Li and Chernin 2023). The current
+    density peaks at the emitter's edges.
+
+    Parameters
+    ----------
+    voltage : float or array_like
+        Accelerating voltage V across the gap, in V.
+    gap : float or array_like
+        Gap width d, in m.
+    width : float or array_like, optional
+        Width W of an emitting strip, in m.
+    radius : float or array_like, optional
+        Radius R of an emitting disc, in m. Give exactly one of ``width`` and ``radius``.
+    mass : float or array_like, optional
+        Particle mass m, in kg. Default: the electron mass.
+    charge : float or array_like, optional
+        Particle charge q, in C (its sign doesn't matter). Default: e.
+
+    Returns
+    -------
+    float or numpy.ndarray
+        The mean J over the emitter, in A/m².
+
+    References
+    ----------
+    Y. Y. Lau, Phys. Rev. Lett. 87, 278301 (2001); the strip law agrees with the PIC fit
+    1 + 0.3145 d/W − 0.0004 (d/W)² of J. W. Luginsland, Y. Y. Lau and R. M. Gilgenbach,
+    Phys. Rev. Lett. 77, 4668 (1996), and the disc law with W. S. Koh, L. K. Ang and
+    T. J. T. Kwan, Phys. Plasmas 12, 053107 (2005).
+
+    Examples
+    --------
+    >>> j1 = child_langmuir(100.0, 1e-3)
+    >>> print(f"{child_langmuir_emitter(100.0, 1e-3, width=1e-3) / j1:.4f}")
+    1.3183
+    >>> print(f"{child_langmuir_emitter(100.0, 1e-3, radius=1e-3) / j1:.4f}")
+    1.2500
+    """
+    if (width is None) == (radius is None):
+        raise ValueError("give exactly one of width (a strip) and radius (a disc)")
+    d = _array(gap)
+    factor = (
+        1 + d / (np.pi * _array(width))
+        if radius is None
+        else 1 + d / (4 * _array(radius))
+    )
+    return _out(factor * _array(child_langmuir(voltage, gap, mass=mass, charge=charge)))
 
 
 def _lb_series(geometry, terms):
