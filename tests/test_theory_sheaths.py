@@ -449,3 +449,211 @@ def test_child_langmuir_emitter_strip_and_disc():
 def test_child_langmuir_emitter_needs_one_shape(kwargs):
     with pytest.raises(ValueError, match="exactly one"):
         sh.child_langmuir_emitter(100.0, 1e-3, **kwargs)
+
+
+# ---------------------------------------------------------------------------------------------
+# Kinetic source sheath (Schiesko, Wünderlich and Montellano, J. Appl. Phys. 127, 033302, 2020)
+# ---------------------------------------------------------------------------------------------
+#: The plasma of the paper's Figs. 1, 3 and 5: T_e = 1 eV, 0.8 eV protons, 1.9e17 m^-3.
+N_SOURCE = 1.9e17
+
+
+def _critical_limits(emitted_mass):
+    """δ_c and δ_max of an emitted species at 0.5 eV with δ = n_s / n_pi (Fig. 5)."""
+    delta = 0.8 if emitted_mass == ME else 3.0
+    result = sh.kinetic_sheath(
+        1.0,
+        N_SOURCE,
+        0.8,
+        emitted_density=delta * N_SOURCE,
+        emitted_temperature=0.5,
+        emitted_mass=emitted_mass,
+    )
+    assert result.regime == "critical"
+    critical = delta * math.exp(
+        -(result.wall_potential - result.minimum_potential) / 0.5
+    )
+    largest = critical * math.exp(
+        (result.source_potential - result.minimum_potential) / 0.5
+    )
+    return result, critical, largest
+
+
+def _charge_conditions(result):
+    """ρ(φ₀), ∫ρ dφ over the source sheath and from φ₀ to φ_m, over n e T_e."""
+    norm = N_SOURCE * 1.0
+    rho_zero = result._charge_primitive(np.array([0.0, 1e-7]))
+    return (
+        np.diff(rho_zero)[0] / 1e-7 / N_SOURCE,
+        (result._charge_primitive(result.source_potential) - rho_zero[0]) / norm,
+        (rho_zero[0] - result._charge_primitive(result.minimum_potential)) / norm,
+    )
+
+
+@pytest.mark.parametrize("delta", [0.0, 0.2, 0.4, 0.6, 0.75])
+def test_kinetic_sheath_floats_at_stangeby(delta):
+    # Fig. 3: with secondary emission the kinetic wall potential lies on Stangeby's fluid one
+    result = sh.kinetic_sheath(
+        1.0, N_SOURCE, 0.8, secondary_yield=delta, secondary_temperature=0.5
+    )
+    assert result.regime == "sub-critical"
+    stangeby = sh.floating_potential(1.0, secondary_emission=delta, ion_temperature=0.8)
+    assert result.wall_potential == pytest.approx(stangeby, abs=0.01)
+    assert result.secondary_flux == pytest.approx(delta * result.electron_flux)
+
+
+def test_kinetic_sheath_three_hydrogen_ions():
+    # Fig. 4: 40/40/20 % H+, H2+, H3+ floats at -2.75 V, close to Stangeby with 1.8 amu
+    result = sh.kinetic_sheath(
+        1.0, N_SOURCE * np.array([0.4, 0.4, 0.2]), 0.8, [1.0, 2.0, 3.0]
+    )
+    assert result.wall_potential == pytest.approx(-2.75, abs=0.05)
+    stangeby = sh.floating_potential(1.0, mass_number=1.8, ion_temperature=0.8)
+    assert result.wall_potential == pytest.approx(stangeby, abs=0.15)
+    assert result.ion_fluxes.shape == (3,)
+
+
+def test_kinetic_sheath_virtual_cathode_of_fig1():
+    result = sh.kinetic_sheath(
+        1.0, N_SOURCE, 0.8, emitted_density=3 * N_SOURCE, emitted_temperature=0.5
+    )
+    assert result.regime == "critical"
+    assert result.source_potential == pytest.approx(0.7, abs=0.05)
+    assert result.minimum_potential == pytest.approx(-1.65, abs=0.05)
+    assert result.wall_potential == pytest.approx(-0.8, abs=0.05)
+    assert "critical" in repr(result)
+
+
+@pytest.mark.parametrize(
+    ("mass", "critical", "largest", "phi_p", "phi_m", "electrons", "emitted"),
+    [
+        (MP + 2 * ME, 0.55, 57.54, 0.7, -1.65, 9.3e20, 2.8e20),
+        (ME, 0.27, 0.87, 0.47, -0.1, 6.5e21, 6.5e21),
+    ],
+)
+def test_kinetic_sheath_critical_limits_of_fig5(
+    mass, critical, largest, phi_p, phi_m, electrons, emitted
+):
+    # the largest δ is printed on p. 10; the rest is read off Fig. 5 (±10 %, ±0.05 V)
+    result, delta_c, delta_max = _critical_limits(mass)
+    assert delta_max == pytest.approx(largest, rel=0.02)
+    assert delta_c == pytest.approx(critical, rel=0.1)
+    assert result.source_potential == pytest.approx(phi_p, abs=0.05)
+    assert result.minimum_potential == pytest.approx(phi_m, abs=0.05)
+    assert result.ion_fluxes[0] == pytest.approx(6.5e20, rel=0.1)
+    assert result.electron_flux == pytest.approx(electrons, rel=0.1)
+    assert result.emitted_flux == pytest.approx(emitted, rel=0.1)
+
+
+def test_kinetic_sheath_well_depth_follows_eq47():
+    # past the onset φ_p, φ_m and the fluxes stay; φ_s − φ_m = T ln(δ/δ_c)
+    results = [
+        sh.kinetic_sheath(
+            1.0, N_SOURCE, 0.8, emitted_density=d * N_SOURCE, emitted_temperature=0.5
+        )
+        for d in (2.0, 20.0)
+    ]
+    a, b = results
+    assert b.source_potential == pytest.approx(a.source_potential, abs=1e-6)
+    assert b.minimum_potential == pytest.approx(a.minimum_potential, abs=1e-6)
+    assert b.emitted_flux == pytest.approx(a.emitted_flux, rel=1e-6)
+    assert b.electron_flux == pytest.approx(a.electron_flux, rel=1e-6)
+    _, delta_c, _ = _critical_limits(MP + 2 * ME)
+    for result, delta in zip(results, (2.0, 20.0)):
+        depth = result.wall_potential - result.minimum_potential
+        assert depth == pytest.approx(0.5 * math.log(delta / delta_c), abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {},
+        {"secondary_yield": 0.5, "secondary_temperature": 0.5},
+        {"secondary_yield": 0.95, "secondary_temperature": 0.5},
+        {"emitted_density": 0.3 * N_SOURCE, "emitted_temperature": 0.5},
+        {"emitted_density": 3 * N_SOURCE, "emitted_temperature": 0.5},
+        {"wall_current": 0.5},
+    ],
+)
+def test_kinetic_sheath_meets_its_conditions(kwargs):
+    result = sh.kinetic_sheath(1.0, N_SOURCE, 0.8, **kwargs)
+    charge_at_zero, source_sheath, sheath_field = _charge_conditions(result)
+    assert abs(charge_at_zero) < 1e-6
+    assert abs(source_sheath) < 1e-6
+    if result.regime == "critical":
+        assert abs(sheath_field) < 1e-6
+        assert result.minimum_potential < result.wall_potential
+    else:
+        # the field at the wall is real: the energy of the sheath is positive
+        assert sheath_field > 0
+        assert result.minimum_potential == result.wall_potential
+    # the current to the wall
+    current = (
+        result.ion_fluxes[0]
+        - result.electron_flux
+        + result.secondary_flux
+        + result.emitted_flux
+    )
+    gamma = kwargs.get("wall_current", 0.0)
+    assert current == pytest.approx(
+        gamma * result.ion_fluxes[0], abs=1e-9 * current + 1e8
+    )
+
+
+def test_kinetic_sheath_charge_numbers_enter_the_current():
+    # He+ with Mo+ and Mo2+: the wall collects Z Γ of each ion and floats
+    result = sh.kinetic_sheath(
+        2.0, [5e15, 3.5e15, 1.5e15], 2.0, [4.0, 96.0, 96.0], [1, 1, 2]
+    )
+    charge = np.sum(np.array([1, 1, 2]) * result.ion_fluxes)
+    assert result.electron_flux == pytest.approx(charge, rel=1e-9)
+    assert result.densities(0.0)["ions"].shape == (3,)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{}, {"emitted_density": 3 * N_SOURCE, "emitted_temperature": 0.5}],
+)
+def test_kinetic_sheath_profile_solves_poisson(kwargs):
+    result = sh.kinetic_sheath(1.0, N_SOURCE, 0.8, **kwargs)
+    profile = result.profile()
+    for part, start in (
+        ("sheath", result.wall_potential),
+        ("source_sheath", result.source_potential),
+    ):
+        data = profile[part]
+        x, phi = data["x"], data["potential"]
+        assert np.all(np.diff(x) > 0)
+        assert phi[0] == pytest.approx(start)
+        assert abs(phi[-1]) == pytest.approx(1e-3)
+        rho = E * (
+            data["ions"].sum(axis=0)
+            - data["electrons"]
+            - data["secondary"]
+            - data["emitted"]
+        )
+        laplacian = np.diff(np.diff(phi) / np.diff(x)) / np.diff(0.5 * (x[1:] + x[:-1]))
+        error = np.abs(laplacian + rho[1:-1] / EPS0) / np.max(np.abs(rho) / EPS0)
+        assert np.max(error[5:-5]) < 0.02
+    if result.regime == "critical":
+        # the minimum lies inside the sheath, where the field vanishes
+        sheath = profile["sheath"]
+        i = np.argmin(sheath["potential"])
+        assert sheath["potential"][i] == pytest.approx(result.minimum_potential)
+        assert 0 < i < sheath["x"].size - 1
+
+
+def test_kinetic_sheath_errors():
+    with pytest.raises(ValueError, match="too strong"):
+        sh.kinetic_sheath(
+            1.0,
+            N_SOURCE,
+            0.8,
+            emitted_density=N_SOURCE,
+            emitted_temperature=0.5,
+            emitted_mass=ME,
+        )
+    with pytest.raises(ValueError, match="positive"):
+        sh.kinetic_sheath(1.0, N_SOURCE, -0.8)
+    with pytest.raises(ValueError, match="positive"):
+        sh.kinetic_sheath(1.0, N_SOURCE, 0.8, secondary_yield=-0.1)
