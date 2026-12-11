@@ -3164,7 +3164,7 @@ def animate_fields(
         )
         axes = list(axes[0])
         meshes, colorbars = [], []
-        for ax, renderer, field in zip(axes, renderers, fields):
+        for ax, renderer in zip(axes, renderers):
             mesh = renderer.draw(ax, renderer.data.isel({sweep: 0}))
             meshes.append(mesh)
             colorbars.append(

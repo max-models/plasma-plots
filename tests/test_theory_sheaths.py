@@ -417,3 +417,35 @@ def test_mean_free_path():
         sh.mean_free_path(1e-19)
     with pytest.raises(ValueError):
         sh.mean_free_path(1e-19, density=1e20, pressure=1.0)
+
+
+def test_jaffe_limit_values_and_limits():
+    """Lau, Li and Chernin (2023) quote 1.0995 and 31.14 J_CL; zero speed is Child-Langmuir."""
+    v, d = 100.0, 1e-3
+    j1 = sh.child_langmuir(v, d)
+    for eps, ratio in ((1e-3, 1.0995), (2.0, 31.14)):
+        v0 = math.sqrt(2 * E * eps * v / ME)
+        assert sh.jaffe_limit(v, d, v0) / j1 == pytest.approx(ratio, rel=2e-4)
+    assert sh.jaffe_limit(v, d, 0.0) == pytest.approx(j1, rel=1e-12)
+    # never below the zero-field current of child_langmuir
+    v0 = math.sqrt(2 * E * 0.1 * v / ME)
+    assert sh.jaffe_limit(v, d, v0) > sh.child_langmuir(v, d, initial_velocity=v0)
+
+
+def test_child_langmuir_emitter_strip_and_disc():
+    v, d = 100.0, 1e-3
+    j1 = sh.child_langmuir(v, d)
+    assert sh.child_langmuir_emitter(v, d, width=d) / j1 == pytest.approx(
+        1 + 1 / math.pi
+    )
+    assert sh.child_langmuir_emitter(v, d, radius=d) / j1 == pytest.approx(1.25)
+    # tends to the 1D law for a wide emitter
+    assert sh.child_langmuir_emitter(v, d, width=1e3 * d) == pytest.approx(j1, rel=1e-3)
+    widths = np.array([0.25, 1.0, 4.0]) * d
+    assert np.all(np.diff(sh.child_langmuir_emitter(v, d, width=widths)) < 0)
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"width": 1e-3, "radius": 1e-3}])
+def test_child_langmuir_emitter_needs_one_shape(kwargs):
+    with pytest.raises(ValueError, match="exactly one"):
+        sh.child_langmuir_emitter(100.0, 1e-3, **kwargs)
