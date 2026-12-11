@@ -8,7 +8,9 @@ flow, probes) take ``mass`` in kg and ``charge`` in C instead, with the electron
 Contents
 --------
 * **Sheaths**: :func:`bohm_speed`, :func:`bohm_current_density`, :func:`floating_potential`,
-  :func:`sheath_width`.
+  :func:`sheath_width`, and :func:`kinetic_sheath`, the collisionless kinetic source sheath
+  and sheath of a planar source with several ion species and wall emission (virtual
+  cathode included).
 * **Space-charge-limited flow**: :func:`child_langmuir` (planar, with an optional injection
   speed), :func:`jaffe_limit` (planar, the limit of an injected beam),
   :func:`child_langmuir_emitter` (a finite strip or disc) and :func:`langmuir_blodgett`
@@ -34,6 +36,8 @@ Processing, 2nd ed. (Wiley, 2005).
 F. F. Chen, Introduction to Plasma Physics and Controlled Fusion, 3rd ed. (Springer, 2016).
 
 I. Langmuir and K. B. Blodgett, Phys. Rev. 24, 49 (1924).
+
+L. Schiesko, D. Wünderlich and I. M. Montellano, J. Appl. Phys. 127, 033302 (2020).
 
 Examples
 --------
@@ -348,6 +352,560 @@ def sheath_width(density, electron_temperature, voltage, model="child-langmuir")
     if model == "matrix":
         return _out(lam * np.sqrt(ratio))
     raise ValueError(f"model must be 'child-langmuir' or 'matrix'; got {model!r}")
+
+
+# ---------------------------------------------------------------------------------------------
+# Kinetic source sheath
+# ---------------------------------------------------------------------------------------------
+def _erfcx(x):
+    """exp(x²) erfc(x) for x >= 0, without overflow."""
+    x = np.asarray(x, dtype=float)
+    small = np.where(x < 25, x, 0.0)
+    exact = np.exp(small**2) * np.vectorize(math.erfc, otypes=[float])(small)
+    big = np.where(x < 25, 25.0, x)
+    asymptotic = (1 - 1 / (2 * big**2) + 3 / (4 * big**4) - 15 / (8 * big**6)) / (
+        big * math.sqrt(math.pi)
+    )
+    return np.where(x < 25, exact, asymptotic)
+
+
+def _g1(y):
+    """G₁(y) = e^y erfc(√y), for y >= 0."""
+    return _erfcx(np.sqrt(np.maximum(y, 0.0)))
+
+
+def _g2(y):
+    """G₂(y) = e^y erfc(−√y) = e^y (1 + erf √y), for y >= 0."""
+    y = np.maximum(y, 0.0)
+    return np.exp(y) * (2.0 - _erfcx(np.sqrt(y)) * np.exp(-y))
+
+
+def _g_primitive(kind, y):
+    """A primitive of G₁ (``kind`` 1) or G₂ (``kind`` 2): G₁ + 2√(y/π) or G₂ − 2√(y/π)."""
+    root = 2.0 * np.sqrt(np.maximum(y, 0.0) / np.pi)
+    return _g1(y) + root if kind == 1 else _g2(y) - root
+
+
+def _flux_speed(temperature, mass):
+    """The one-way flux of a half-Maxwellian per unit density, √(T/(2π m)), in m/s."""
+    return math.sqrt(temperature * _e / (2.0 * math.pi * mass))
+
+
+def _bisect(function, low, high, iterations=60):
+    """The root of ``function`` between ``low`` and ``high`` (arrays, elementwise)."""
+    low, high = np.asarray(low, dtype=float), np.asarray(high, dtype=float)
+    f_low = function(low)
+    for _ in range(iterations):
+        middle = 0.5 * (low + high)
+        f_middle = function(middle)
+        same = np.sign(f_middle) == np.sign(f_low)
+        low = np.where(same, middle, low)
+        f_low = np.where(same, f_middle, f_low)
+        high = np.where(same, high, middle)
+    root = 0.5 * (low + high)
+    return root.item() if root.size == 1 else root
+
+
+def _root(function, low, high, tolerance=1e-12, iterations=100):
+    """The root of the scalar ``function`` bracketed by ``low`` and ``high``.
+
+    The Illinois variant of regula falsi, with a bisection step wherever ``function`` is
+    not finite.
+    """
+    f_low, f_high = function(low), function(high)
+    side = 0
+    for _ in range(iterations):
+        if np.isfinite(f_low) and np.isfinite(f_high) and f_high != f_low:
+            middle = (low * f_high - high * f_low) / (f_high - f_low)
+        else:
+            middle = 0.5 * (low + high)
+        f_middle = function(middle)
+        if not np.isfinite(f_middle) or np.sign(f_middle) == np.sign(f_low):
+            low, f_low = middle, f_middle
+            if side == -1 and np.isfinite(f_high):
+                f_high *= 0.5
+            side = -1
+        else:
+            high, f_high = middle, f_middle
+            if side == 1 and np.isfinite(f_low):
+                f_low *= 0.5
+            side = 1
+        if abs(high - low) <= tolerance * max(1.0, abs(low)) or f_middle == 0:
+            break
+    return float(middle)
+
+
+class KineticSheath:
+    """The collisionless kinetic source sheath and sheath of Schiesko et al. (2020).
+
+    The result of :func:`kinetic_sheath`: the potentials, the fluxes and the source
+    densities, and the densities and the potential profile they give. Potentials are in V
+    relative to the point x₀ where the source sheath meets the sheath.
+
+    Attributes
+    ----------
+    regime : str
+        ``"sub-critical"`` (the potential falls monotonically to the wall) or ``"critical"``
+        (the wall emission is space-charge limited: a virtual cathode, a potential minimum
+        φ_m below the wall potential φ_s, reflects part of it back to the wall).
+    source_potential, minimum_potential, wall_potential : float
+        φ_p, φ_m and φ_s, in V; φ_m = φ_s in the sub-critical regime.
+    ion_fluxes : numpy.ndarray
+        The flux of each ion species to the wall, in m⁻² s⁻¹.
+    electron_flux : float
+        The flux of plasma electrons that reaches the wall, in m⁻² s⁻¹.
+    secondary_flux, emitted_flux : float
+        The fluxes of secondary electrons and of the other emitted species that cross the
+        potential minimum into the plasma, in m⁻² s⁻¹.
+    electron_density : float
+        The source density n_pe of the plasma electrons (the density of the full Maxwellian
+        whose half the source injects), in m⁻³.
+    secondary_density, emitted_density : float
+        The same for the wall-emitted species at the wall, in m⁻³.
+    """
+
+    def __init__(self, species, regime, potentials, fluxes, densities):
+        """Store the solution; built by :func:`kinetic_sheath`."""
+        self._species = species
+        self.regime = regime
+        self.source_potential, self.minimum_potential, self.wall_potential = potentials
+        self.ion_fluxes, self.electron_flux, self.secondary_flux, self.emitted_flux = (
+            fluxes
+        )
+        self.electron_density, self.secondary_density, self.emitted_density = densities
+
+    def _terms(self, beyond_minimum):
+        """The densities as terms (name, charge, coefficient, scale, reference, sign, kind).
+
+        A term's density is ``coefficient × G_kind(sign (φ − reference) / scale)``.
+        """
+        s = self._species
+        phi_p, phi_m = self.source_potential, self.minimum_potential
+        delta = self.wall_potential - phi_m
+        terms = [
+            (f"ion {k}", z, 0.5 * n, t / z, phi_p, -1.0, 1)
+            for k, (n, t, z) in enumerate(
+                zip(s["ion_densities"], s["ion_temperatures"], s["ion_charges"])
+            )
+        ]
+        te = s["electron_temperature"]
+        barrier = self.electron_density * math.exp(-(phi_p - phi_m) / te)
+        # beyond the minimum (towards the wall) the plasma electrons only go to the wall and
+        # the emitted particles are both emitted and reflected: G₁ and G₂ swap
+        terms.append(
+            ("electrons", -1.0, 0.5 * barrier, te, phi_m, 1.0, 2 - beyond_minimum)
+        )
+        for name, density, temperature in (
+            ("secondary", self.secondary_density, s["secondary_temperature"]),
+            ("emitted", self.emitted_density, s["emitted_temperature"]),
+        ):
+            if density > 0.0:
+                coefficient = 0.5 * density * math.exp(-delta / temperature)
+                terms.append(
+                    (
+                        name,
+                        -1.0,
+                        coefficient,
+                        temperature,
+                        phi_m,
+                        1.0,
+                        1 + beyond_minimum,
+                    )
+                )
+        return terms
+
+    def densities(self, potential, beyond_minimum=False):
+        """Compute the density of each species at the potential φ.
+
+        Parameters
+        ----------
+        potential : float or array_like
+            φ, in V, between φ_m and φ_p.
+        beyond_minimum : bool, optional
+            In the critical regime, the densities between the potential minimum and the
+            wall instead of between the source and the minimum. Default: ``False``.
+
+        Returns
+        -------
+        dict
+            ``"ions"`` (one row per ion species), ``"electrons"``, ``"secondary"`` and
+            ``"emitted"``, in m⁻³.
+        """
+        phi = _array(potential)
+        zero = np.zeros_like(phi)
+        out = {"ions": [], "electrons": zero, "secondary": zero, "emitted": zero}
+        for name, _, coefficient, scale, reference, sign, kind in self._terms(
+            beyond_minimum
+        ):
+            y = sign * (phi - reference) / scale
+            value = coefficient * (_g1(y) if kind == 1 else _g2(y))
+            if name.startswith("ion"):
+                out["ions"].append(value)
+            else:
+                out[name] = value
+        out["ions"] = np.array(out["ions"])
+        return {
+            key: value if key == "ions" else _out(value) for key, value in out.items()
+        }
+
+    def _charge_primitive(self, potential, beyond_minimum=False):
+        """A primitive of the charge density ρ/e over φ, in V m⁻³."""
+        phi = _array(potential)
+        total = np.zeros_like(phi)
+        for _, charge, coefficient, scale, reference, sign, kind in self._terms(
+            beyond_minimum
+        ):
+            y = sign * (phi - reference) / scale
+            total = total + charge * coefficient * scale * sign * _g_primitive(kind, y)
+        return total
+
+    def profile(self, points=200, cutoff=1e-3):
+        """Integrate Poisson's equation for the potential profiles.
+
+        The source sheath and the sheath approach the potential φ₀ = 0 of the point between
+        them only logarithmically (the field and the charge vanish there), so they are given
+        separately, each to the potential ``cutoff`` × T_e from φ₀; the neutral region in
+        between has any length.
+
+        Parameters
+        ----------
+        points : int, optional
+            Points per part of a profile. Default: ``200``.
+        cutoff : float, optional
+            Where the profiles stop, in units of T_e from φ₀. Default: ``1e-3``.
+
+        Returns
+        -------
+        dict
+            ``"sheath"``: ``"x"`` (m, the distance from the wall), ``"potential"`` (V) and
+            the :meth:`densities` along it; ``"source_sheath"``: the same with ``"x"`` the
+            distance from the source plane.
+        """
+        phi_p, phi_m = self.source_potential, self.minimum_potential
+        end = cutoff * self._species["electron_temperature"]
+        scale = 2.0 * _e / vacuum_permittivity
+
+        def leg(start, stop, kinetic, beyond):
+            """φ from ``start`` (where E = 0 when ``kinetic``) to ``stop``, and x along it."""
+            parts = []
+            middle = 0.5 * (start + stop) if kinetic else start
+            if kinetic:
+                u = np.linspace(0.0, math.sqrt(abs(middle - start)), points)
+                parts.append(start + np.sign(stop - start) * u**2)
+            ratio = np.geomspace(abs(middle), abs(stop), points)
+            parts.append(np.sign(middle) * (ratio[1:] if kinetic else ratio))
+            phi = np.concatenate(parts)
+            field2 = np.abs(
+                scale
+                * (
+                    self._charge_primitive(phi, beyond)
+                    - self._charge_primitive(start, beyond)
+                )
+            )
+            if kinetic:
+                field2[0] = 0.0
+            # x(φ) = ∫ dφ / |φ'|: the trapezoid rule in u near a start where E = 0
+            slope = np.zeros_like(phi)
+            slope[1:] = 1.0 / np.sqrt(field2[1:])
+            if kinetic:
+                slope[0] = 2.0 * slope[1]
+            steps = np.abs(np.diff(phi)) * 0.5 * (slope[1:] + slope[:-1])
+            if kinetic:
+                # the first interval: ∫ dφ/√(c φ) = 2 Δφ / |φ'| at its end
+                steps[0] = 2.0 * abs(phi[1] - phi[0]) * slope[1]
+            return phi, np.concatenate(([0.0], np.cumsum(steps)))
+
+        def with_densities(x, phi, beyond):
+            data = {"x": x, "potential": phi}
+            data.update(self.densities(phi, beyond))
+            return data
+
+        if self.regime == "critical":
+            # wall → minimum: E = 0 at the minimum, so integrate from it and flip
+            phi_a, x_a = leg(phi_m, self.wall_potential, True, True)
+            phi_a, x_a = phi_a[::-1], x_a[-1] - x_a[::-1]
+            phi_b, x_b = leg(phi_m, -end, True, False)
+            a = with_densities(x_a, phi_a, True)
+            b = with_densities(x_b[1:] + x_a[-1], phi_b[1:], False)
+            sheath = {key: np.concatenate([a[key], b[key]], axis=-1) for key in a}
+        else:
+            # from the wall, where E ≠ 0: φ' from the energy integral relative to φ₀
+            phi, _ = leg(self.wall_potential, -end, False, False)
+            field2 = scale * np.abs(
+                self._charge_primitive(0.0) - self._charge_primitive(phi)
+            )
+            slope = 1.0 / np.sqrt(field2)
+            x = np.concatenate(
+                (
+                    [0.0],
+                    np.cumsum(np.abs(np.diff(phi)) * 0.5 * (slope[1:] + slope[:-1])),
+                )
+            )
+            sheath = with_densities(x, phi, False)
+        phi, x = leg(phi_p, end, True, False)
+        return {"sheath": sheath, "source_sheath": with_densities(x, phi, False)}
+
+    def __repr__(self):
+        """Show the regime and the potentials."""
+        return (
+            f"KineticSheath({self.regime}, phi_p={self.source_potential:.4g} V, "
+            f"phi_m={self.minimum_potential:.4g} V, phi_s={self.wall_potential:.4g} V)"
+        )
+
+
+def kinetic_sheath(
+    electron_temperature,
+    ion_densities,
+    ion_temperatures,
+    ion_mass_numbers=1.0,
+    ion_charge_numbers=1,
+    secondary_yield=0.0,
+    secondary_temperature=None,
+    emitted_density=0.0,
+    emitted_temperature=None,
+    emitted_mass=proton_mass + 2 * electron_mass,
+    wall_current=0.0,
+    electron_mass=electron_mass,
+):
+    """Solve the collisionless kinetic source-sheath model of Schiesko et al. (2020).
+
+    A planar source injects half-Maxwellian positive ions of any charge and electrons
+    towards a wall; the wall may emit secondary electrons and another negative species
+    (H⁻), also as half-Maxwellians. Without collisions every density is an erfc-type
+    function of the potential, and the potentials follow from three conditions: zero charge
+    at the point x₀ (φ₀ = 0) where the source sheath meets the sheath, a globally neutral
+    source sheath (zero field at the source and at x₀), and, once the emission is
+    space-charge limited, zero field at the potential minimum φ_m of the virtual cathode.
+    The current to the wall (zero for a floating wall) fixes the electron density.
+
+    In the critical regime the region between the source and the minimum only sees the
+    emission through the part that crosses the minimum, so φ_p, φ_m and that flux stay at
+    their values at the onset and the wall rises as φ_s − φ_m = T_w ln(δ/δ_c) (Eq. 47). The
+    model holds while φ_s < φ_p, and only for comparable temperatures of the species (for
+    T_i ≪ T_e its Bohm criterion is over-satisfied).
+
+    Parameters
+    ----------
+    electron_temperature : float
+        T_e of the injected electrons, in eV.
+    ion_densities : float or array_like
+        The source density n_pk of each ion species (the full Maxwellian whose half the
+        source injects), in m⁻³.
+    ion_temperatures : float or array_like
+        T_k of each ion species, in eV.
+    ion_mass_numbers : float or array_like, optional
+        Ion masses in proton masses. Default: ``1``.
+    ion_charge_numbers : int or array_like, optional
+        Ion charge numbers Z_k. Default: ``1``.
+    secondary_yield : float, optional
+        δ_e: secondary electrons emitted per plasma electron that reaches the wall.
+        Default: ``0``.
+    secondary_temperature : float, optional
+        T of the secondary electrons, in eV. Default: T_e.
+    emitted_density : float, optional
+        The wall density n_s of an emitted negative species (the full Maxwellian whose
+        half the wall emits), in m⁻³; the paper's δ_i is n_s over the first ion density.
+        Default: ``0``.
+    emitted_temperature : float, optional
+        T of the emitted species, in eV. Default: T_e.
+    emitted_mass : float, optional
+        Mass of the emitted species, in kg. Default: an H⁻ ion; ``electron_mass`` for
+        electrons emitted at a given density.
+    wall_current : float, optional
+        γ_i: the net current density to the wall over the current density of the first ion
+        species (Eq. 33). Default: ``0``, a floating wall.
+    electron_mass : float, optional
+        Electron mass, in kg.
+
+    Returns
+    -------
+    KineticSheath
+        The regime, the potentials φ_p, φ_m, φ_s, the fluxes and the source densities, with
+        :meth:`KineticSheath.densities` and :meth:`KineticSheath.profile`.
+
+    Raises
+    ------
+    ValueError
+        If the emission is too strong for the model (φ_s would exceed φ_p), or the inputs
+        are not positive.
+
+    References
+    ----------
+    L. Schiesko, D. Wünderlich and I. M. Montellano, J. Appl. Phys. 127, 033302 (2020),
+    after E. Ordonez, Phys. Fluids B 4, 778 (1992), and L. A. Schwager and C. K. Birdsall,
+    Phys. Fluids B 2, 1057 (1990), for the source. For T_e = 1 eV and 0.8 eV protons the
+    floating wall is close to Stangeby's fluid result (:func:`floating_potential` with the
+    ion temperature).
+
+    Examples
+    --------
+    A floating wall in a hydrogen plasma, without and with H⁻ emission at 3 times the
+    proton source density (a virtual cathode, Fig. 1 of the paper):
+
+    >>> kinetic_sheath(1.0, 1e17, 0.8)
+    KineticSheath(sub-critical, phi_p=0.3873 V, phi_m=-2.549 V, phi_s=-2.549 V)
+    >>> kinetic_sheath(
+    ...     1.0, 1e17, 0.8, emitted_density=3e17, emitted_temperature=0.5
+    ... )
+    KineticSheath(critical, phi_p=0.6868 V, phi_m=-1.663 V, phi_s=-0.7976 V)
+    """
+    te = float(electron_temperature)
+    ions = np.broadcast_arrays(
+        np.atleast_1d(_array(ion_densities)),
+        np.atleast_1d(_array(ion_temperatures)),
+        np.atleast_1d(_array(ion_mass_numbers)) * proton_mass,
+        np.atleast_1d(_array(ion_charge_numbers)),
+    )
+    densities, temperatures, masses, charges = (np.array(a) for a in ions)
+    t_secondary = te if secondary_temperature is None else float(secondary_temperature)
+    t_emitted = te if emitted_temperature is None else float(emitted_temperature)
+    if (
+        te <= 0
+        or np.any(densities <= 0)
+        or np.any(temperatures <= 0)
+        or np.any(charges <= 0)
+        or min(t_secondary, t_emitted) <= 0
+        or secondary_yield < 0
+        or emitted_density < 0
+    ):
+        raise ValueError("temperatures, densities and charges must be positive")
+    ion_fluxes = densities * np.array(
+        [_flux_speed(t, m) for t, m in zip(temperatures, masses)]
+    )
+    species = {
+        "electron_temperature": te,
+        "ion_densities": densities,
+        "ion_temperatures": temperatures,
+        "ion_charges": charges,
+        "secondary_temperature": t_secondary,
+        "emitted_temperature": t_emitted,
+    }
+    v_e = _flux_speed(te, electron_mass)
+    v_secondary = _flux_speed(t_secondary, electron_mass)
+    v_emitted = _flux_speed(t_emitted, emitted_mass)
+    ion_charge = 0.5 * float(np.sum(charges * densities))
+
+    def state(delta):
+        """The sheath with φ_s − φ_m = ``delta``, or None when its currents cannot balance."""
+        secondary_part = secondary_yield * math.exp(-delta / t_secondary)
+        emitted_flux = emitted_density * v_emitted * math.exp(-delta / t_emitted)
+        net = (
+            float(np.sum(charges * ion_fluxes))
+            - wall_current * charges[0] * ion_fluxes[0]
+            + emitted_flux
+        )
+        if secondary_part >= 1.0 or net <= 0.0:
+            return None
+        electron_flux = net / (1.0 - secondary_part)
+        return {
+            "delta": delta,
+            "electron_flux": electron_flux,
+            "secondary_flux": secondary_part * electron_flux,
+            "emitted_flux": emitted_flux,
+            "barrier_density": electron_flux / v_e,
+            "secondary_density": secondary_yield * electron_flux / v_secondary,
+        }
+
+    def sheath(st, phi_p, phi_m):
+        """A KineticSheath of the state ``st`` at the potentials (scalars)."""
+        regime = "critical" if st["delta"] > 0 else "sub-critical"
+        return KineticSheath(
+            species,
+            regime,
+            (float(phi_p), float(phi_m), float(phi_m + st["delta"])),
+            (ion_fluxes, st["electron_flux"], st["secondary_flux"], st["emitted_flux"]),
+            (
+                st["barrier_density"] * math.exp((phi_p - phi_m) / te),
+                st["secondary_density"],
+                float(emitted_density),
+            ),
+        )
+
+    def solve(st):
+        """φ_p and φ_m of the state ``st``, and the field energy at the minimum (or None).
+
+        For a given φ_m the negative densities at φ₀ do not depend on φ_p, so the zero
+        charge at φ₀ gives φ_p; the neutral source sheath then gives φ_m. The physical root
+        is the first sign change of that residual coming from the deepest φ_m.
+        """
+        probe = sheath(st, 0.0, 0.0)
+
+        def negative_at_zero(phi_m):
+            probe.source_potential, probe.minimum_potential = 0.0, phi_m
+            probe.wall_potential = phi_m + st["delta"]
+            probe.electron_density = st["barrier_density"] * math.exp(-phi_m / te)
+            d = probe.densities(0.0)
+            return d["electrons"] + d["secondary"] + d["emitted"]
+
+        def ions_at_zero(phi_p):
+            y = charges[:, None] * np.atleast_1d(phi_p)[None, :] / temperatures[:, None]
+            return 0.5 * np.sum((charges * densities)[:, None] * _g1(y), axis=0)
+
+        def source_potential(phi_m):
+            target = np.array([negative_at_zero(p) for p in np.atleast_1d(phi_m)])
+            high = 60.0 * float(np.max(temperatures / charges))
+            phi_p = _bisect(
+                lambda p: ions_at_zero(p) - target, 0.0 * target, high + 0 * target
+            )
+            return np.where(ions_at_zero(high) < target, phi_p, np.nan)
+
+        def residual(phi_m):
+            """∫_0^{φ_p} ρ dφ (the neutral source sheath), and φ_p."""
+            values, sources = [], []
+            for m, p in zip(np.atleast_1d(phi_m), source_potential(phi_m)):
+                if not np.isfinite(p):
+                    values.append(np.nan)
+                    sources.append(np.nan)
+                    continue
+                probe.source_potential, probe.minimum_potential = float(p), float(m)
+                probe.wall_potential = float(m) + st["delta"]
+                probe.electron_density = st["barrier_density"] * math.exp((p - m) / te)
+                values.append(
+                    float(probe._charge_primitive(p) - probe._charge_primitive(0.0))
+                )
+                sources.append(float(p))
+            return np.array(values), np.array(sources)
+
+        # the deepest φ_m: the negative charge at φ₀ equals all the ion charge (φ_p = 0)
+        deepest = -60.0 * te
+        if negative_at_zero(deepest) < ion_charge:
+            return None
+        deepest = _root(lambda m: negative_at_zero(m) - ion_charge, deepest, -1e-9 * te)
+        grid = deepest + (0.0 - deepest) * np.linspace(1e-6, 1.0 - 1e-6, 200)
+        values, _ = residual(grid)
+        changes = np.nonzero((values[:-1] > 0) & (values[1:] <= 0))[0]
+        if changes.size == 0:
+            return None
+        i = changes[0]
+        phi_m = _root(lambda m: float(residual(m)[0][0]), grid[i], grid[i + 1])
+        phi_p = float(residual(phi_m)[1][0])
+        result = sheath(st, phi_p, phi_m)
+        energy = float(result._charge_primitive(0.0) - result._charge_primitive(phi_m))
+        return result, energy
+
+    first = state(0.0)
+    found = None if first is None else solve(first)
+    if found is not None and found[1] >= 0.0:
+        return found[0]
+    # space-charge limited: raise φ_s − φ_m until the field vanishes at the minimum
+
+    def field_energy(delta):
+        st = state(delta)
+        out = None if st is None else solve(st)
+        return -np.inf if out is None else out[1]
+
+    high = min(t_secondary, t_emitted)
+    while field_energy(high) < 0.0:
+        high *= 2.0
+        if high > 200.0 * te:
+            raise ValueError("no solution of the kinetic sheath model")
+    delta = _root(field_energy, 0.0, high)
+    result, _ = solve(state(delta))
+    if result.wall_potential > result.source_potential:
+        raise ValueError(
+            "the emission is too strong for the model: the wall would be above the source"
+        )
+    return result
 
 
 # ---------------------------------------------------------------------------------------------
@@ -676,18 +1234,6 @@ def langmuir_blodgett(
 # ---------------------------------------------------------------------------------------------
 # Probes
 # ---------------------------------------------------------------------------------------------
-def _erfcx(x):
-    """exp(x²) erfc(x) for x >= 0, without overflow."""
-    x = np.asarray(x, dtype=float)
-    small = np.where(x < 25, x, 0.0)
-    exact = np.exp(small**2) * np.vectorize(math.erfc, otypes=[float])(small)
-    big = np.where(x < 25, 25.0, x)
-    asymptotic = (1 - 1 / (2 * big**2) + 3 / (4 * big**4) - 15 / (8 * big**6)) / (
-        big * math.sqrt(math.pi)
-    )
-    return np.where(x < 25, exact, asymptotic)
-
-
 def oml_current(
     density,
     temperature,

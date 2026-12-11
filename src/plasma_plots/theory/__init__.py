@@ -30,7 +30,8 @@ Everything here is plain numpy (no scipy) and independent of Struphy. The module
   safety factor on the axis), and linear force-free (Lundquist) fields with the Taylor state.
 * :mod:`~plasma_plots.theory.numerics`: accuracy of the numerics: amplification and phase errors
   of time integrators, and the numerical dispersion of spline finite elements.
-* :mod:`~plasma_plots.theory.sheaths`: Bohm sheaths and floating potentials, Child–Langmuir and
+* :mod:`~plasma_plots.theory.sheaths`: Bohm sheaths and floating potentials, the kinetic source
+  sheath with several ion species and wall emission, Child–Langmuir and
   Langmuir–Blodgett space-charge-limited flow, OML probes, ambipolar and Bohm diffusion, Paschen
   breakdown and mean free paths.
 * :mod:`~plasma_plots.theory.collisions`: Coulomb logarithm, collision rates, Spitzer resistivity,

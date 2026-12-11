@@ -366,13 +366,25 @@ numerics.spline_galerkin_dispersion(k, dx, degree=3)
 
 `theory.sheaths` has the low-pressure and bounded-plasma results, in SI units
 (m⁻³, eV, V, m): Bohm speed and current, floating potential (with secondary
-emission), Child–Langmuir and matrix sheath widths, space-charge-limited flow
+emission), the kinetic source sheath of a planar source with several ion
+species and wall emission (Schiesko et al. 2020), Child–Langmuir and matrix
+sheath widths, space-charge-limited flow
 in planar, coaxial and spherical diodes, OML probes and the ion saturation
 current, ambipolar and Bohm diffusion, Paschen breakdown, and mean free paths.
 
 ```python
 sheaths.bohm_current_density(1e18, 5.0)  # A/m², hydrogen, 5 eV
 sheaths.floating_potential(5.0, mass_number=40)  # V, argon wall
+# kinetic source sheath: H+ and Cs+ against a wall emitting H- (virtual cathode)
+sheet = sheaths.kinetic_sheath(
+    2.0,
+    [4e17, 1e16],
+    0.8,
+    [1, 133],
+    emitted_density=2e18,
+    emitted_temperature=0.8,
+)
+sheet.wall_potential, sheet.minimum_potential, sheet.profile()["sheath"]["x"]
 # planar, any charge and mass; optional injection speed
 sheaths.child_langmuir(1e4, 1e-2, mass=parameters.proton_mass)
 # the limit of an injected beam, and a finite strip or disc emitter
