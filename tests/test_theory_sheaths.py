@@ -720,3 +720,58 @@ def test_child_langmuir_mixture_errors(kwargs):
     args.update(kwargs)
     with pytest.raises(ValueError, match="fractions"):
         sh.child_langmuir_mixture(100.0, 1e-3, **args)
+
+
+@pytest.mark.parametrize("ratio", [1e-6, 1e-4])
+def test_child_langmuir_mixture_collisionless_limit(ratio):
+    shares = [0.5, 0.35, 0.15]
+    free = sh.child_langmuir_mixture(800.0, 1e-3, shares, MASSES, CHARGES)
+    rare = sh.child_langmuir_mixture(
+        800.0, 1e-3, shares, MASSES, CHARGES, mean_free_paths=1e-3 / ratio
+    )
+    assert rare == pytest.approx(free, rel=10 * ratio + 1e-6)
+
+
+def test_child_langmuir_mixture_strongly_collisional_limit():
+    # Σ J_j √(π m_j / (2 Z_j e λ_j)) = (2/3)(5/3)^{3/2} ε₀ V^{3/2} / d^{5/2}
+    shares = np.array([0.5, 0.35, 0.15])
+    lam = np.array([1e-6, 2e-6, 4e-6])
+    total = sh.child_langmuir_mixture(
+        800.0, 1e-3, shares, MASSES, CHARGES, mean_free_paths=lam
+    )
+    weighted = np.sum(
+        total * shares * np.sqrt(np.pi * MASSES / (2 * CHARGES * E * lam))
+    )
+    law = 2 / 3 * (5 / 3) ** 1.5 * EPS0 * 800.0**1.5 / 1e-3**2.5
+    assert weighted == pytest.approx(law, rel=0.01)
+
+
+def test_child_langmuir_mixture_collisions_lower_the_current():
+    gaps = np.array([1e-4, 1e-3, 1e-2])
+    free = sh.child_langmuir_mixture(800.0, gaps, [1.0], MASSES[:1])
+    hit = sh.child_langmuir_mixture(
+        800.0, gaps, [1.0], MASSES[:1], mean_free_paths=1e-3
+    )
+    ratio = hit / free
+    assert np.all(ratio < 1) and np.all(np.diff(ratio) < 0)
+    # a collisionless metal share keeps more of the current than a colliding one
+    mixed = [0.5, 0.5]
+    only_gas = sh.child_langmuir_mixture(
+        800.0, 1e-2, mixed, MASSES[:2], mean_free_paths=[1e-3, np.inf]
+    )
+    both = sh.child_langmuir_mixture(
+        800.0, 1e-2, mixed, MASSES[:2], mean_free_paths=1e-3
+    )
+    assert both < only_gas < sh.child_langmuir_mixture(800.0, 1e-2, mixed, MASSES[:2])
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"mean_free_paths": [0.0, 1.0]},
+        {"mean_free_paths": 1e-3, "initial_velocities": 1e3},
+    ],
+)
+def test_child_langmuir_mixture_collision_errors(kwargs):
+    with pytest.raises(ValueError, match="mean free paths"):
+        sh.child_langmuir_mixture(100.0, 1e-3, [0.5, 0.5], MASSES[:2], **kwargs)
