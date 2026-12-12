@@ -12,7 +12,8 @@ Contents
   and sheath of a planar source with several ion species and wall emission (virtual
   cathode included).
 * **Space-charge-limited flow**: :func:`child_langmuir` (planar, with an optional injection
-  speed), :func:`child_langmuir_mixture` (several species, e.g. gas and metal ions),
+  speed), :func:`child_langmuir_mixture` (several species, e.g. gas and metal ions, with
+  charge-exchange collisions),
   :func:`jaffe_limit` (planar, the limit of an injected beam),
   :func:`child_langmuir_emitter` (a finite strip or disc) and :func:`langmuir_blodgett`
   (coaxial cylinders and concentric spheres).
@@ -978,6 +979,56 @@ def child_langmuir(
     )
 
 
+def _collisional_mixture(voltage, gap, f, m, z, lam):
+    """The collisional branch of :func:`child_langmuir_mixture`.
+
+    Units: length λ_r (the shortest λ), potential Φ = (J K λ_r² / ε₀)^{2/3} with
+    K = Σ_j f_j √(m_j / (Z_j e)), and u_j = m_j v_j² / (Z_j e) in units of Φ. Then
+
+    dφ/dξ = E,  dE/dξ = Σ_j g_j / √u_j,  du_j/dξ = 2 E − π u_j λ_r / λ_j,
+
+    with g_j = f_j √(m_j / Z_j) / Σ_k f_k √(m_k / Z_k), and J = ε₀ (V / φ(d/λ_r))^{3/2} /
+    (K λ_r²). Near ξ = 0 the ions are still collisionless: φ = a ξ^{4/3}, a^{3/2} = 9/(4√2).
+    """
+    weight = f * np.sqrt(m / z)
+    g = weight / np.sum(weight)
+    k = np.sum(f * np.sqrt(m / (z * _e)))
+    ref = np.min(lam)
+    rate = np.pi * ref / lam  # 0 for the collisionless species
+    xi_end = float(np.max(gap / ref))
+    a = (9 / (4 * np.sqrt(2))) ** (2 / 3)
+    start = 1e-9 * min(1.0, xi_end)
+    # geometric steps near the emitter, then at most 0.02 λ_r (the relaxation length is
+    # λ_r / π)
+    head = np.geomspace(start, max(min(1.0, xi_end), start * 1.01), 600)
+    tail = np.arange(head[-1], xi_end + 0.02, 0.02)[1:] if xi_end > head[-1] else []
+    grid = np.concatenate([head, tail])
+
+    def rhs(state):
+        e, u = state[1], state[2:]
+        return np.concatenate([[e, np.sum(g / np.sqrt(u))], 2 * e - rate * u])
+
+    state = np.concatenate(
+        [
+            [a * start ** (4 / 3), 4 / 3 * a * start ** (1 / 3)],
+            np.full(len(g), 2 * a * start ** (4 / 3)),
+        ]
+    )
+    phi = np.empty(len(grid))
+    phi[0] = state[0]
+    for i in range(1, len(grid)):  # classic Runge-Kutta
+        h = grid[i] - grid[i - 1]
+        k1 = rhs(state)
+        k2 = rhs(state + 0.5 * h * k1)
+        k3 = rhs(state + 0.5 * h * k2)
+        k4 = rhs(state + h * k3)
+        state = state + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+        phi[i] = state[0]
+    xi = np.asarray(gap / ref, dtype=float)
+    phi_d = np.exp(np.interp(np.log(xi), np.log(grid), np.log(phi)))
+    return vacuum_permittivity * (voltage / phi_d) ** 1.5 / (k * ref**2)
+
+
 def child_langmuir_mixture(
     voltage,
     gap,
@@ -985,6 +1036,7 @@ def child_langmuir_mixture(
     masses,
     charge_numbers=1,
     initial_velocities=0.0,
+    mean_free_paths=np.inf,
 ):
     """Compute the space-charge-limited current density of several species together.
 
@@ -1000,7 +1052,23 @@ def child_langmuir_mixture(
     v_j(φ) = √(v_j² + 2 Z_j e φ / m_j), and d is integrated numerically.
 
     The thickness of a sheath that carries J over the drop V follows from J ∝ 1/d²:
-    d = gap × √(J_mixture(V, gap) / J), for any ``gap``.
+    d = gap × √(J_mixture(V, gap) / J), for any ``gap`` (collisionless only).
+
+    **Collisions.** With finite mean free paths λ_j (charge exchange on a background gas
+    at rest: the ion is replaced by one at rest), each species loses momentum at the rate
+    (π/2) m_j v_j² / λ_j per unit length:
+
+    ½ m_j d(v_j²)/dx = Z_j e E − (π/2) m_j v_j² / λ_j,   ε₀ dE/dx = J Σ_j f_j / v_j,
+
+    from rest with E = 0 at the emitter. The factor π/2 makes the strongly collisional
+    drift √(2 Z_j e E λ_j / (π m_j)), that of ions with a constant mean free path, so
+    for d ≫ λ the law becomes
+
+    Σ_j J_j √(π m_j / (2 Z_j e λ_j)) = (2/3) (5/3)^{3/2} ε₀ V^{3/2} / d^{5/2},
+
+    while for d ≪ λ it is the collisionless law above. In between the friction closure
+    is a model. In units of the shortest λ the equations have no free parameter, so one
+    integration gives φ(x) for every J, V and gap.
 
     Parameters
     ----------
@@ -1016,6 +1084,9 @@ def child_langmuir_mixture(
         Charge numbers Z_j. Default: ``1``.
     initial_velocities : float or array_like, optional
         Injection speeds v_j, in m/s. Default: ``0``.
+    mean_free_paths : float or array_like, optional
+        Charge-exchange mean free paths λ_j, in m; ``inf`` for a collisionless species.
+        Default: ``inf``.
 
     Returns
     -------
@@ -1025,8 +1096,9 @@ def child_langmuir_mixture(
     Raises
     ------
     ValueError
-        If the fractions are negative or all zero, or a mass or charge number is not
-        positive.
+        If the fractions are negative or all zero, a mass or charge number is not
+        positive, a mean free path is not positive, or injection speeds are given with
+        finite mean free paths.
 
     References
     ----------
@@ -1034,6 +1106,9 @@ def child_langmuir_mixture(
     cathode sheath of a magnetron and note that metal and multiply charged ions in HiPIMS
     call for revising it. The mixture law follows from Poisson's equation with
     ρ = Σ_j J_j / v_j(φ), as in :func:`child_langmuir`.
+
+    Lieberman and Lichtenberg, section 6.3: the collisional sheath with a constant mean
+    free path and the drift √(2 e E λ / (π m)).
 
     Examples
     --------
@@ -1051,18 +1126,43 @@ def child_langmuir_mixture(
     ... )
     >>> print(f"{mix / he:.4f}")
     0.3659
+
+    The He⁺ sheath with a charge-exchange mean free path of a tenth of the gap:
+
+    >>> collisional = child_langmuir_mixture(
+    ...     800.0, 1e-3, [1.0], [4.0026 * u], mean_free_paths=1e-4
+    ... )
+    >>> print(f"{collisional / he:.4f}")
+    0.4932
     """
-    f, m, z, v0 = (
+    f, m, z, v0, lam = (
         np.atleast_1d(_array(a))
         for a in np.broadcast_arrays(
-            fractions, masses, charge_numbers, initial_velocities
+            fractions, masses, charge_numbers, initial_velocities, mean_free_paths
         )
     )
-    if np.any(f < 0) or not np.sum(f) > 0 or np.any(m <= 0) or np.any(z <= 0):
+    if (
+        np.any(f < 0)
+        or not np.sum(f) > 0
+        or np.any(m <= 0)
+        or np.any(z <= 0)
+        or np.any(~(lam > 0))
+    ):
         raise ValueError(
-            "fractions must be >= 0 and not all zero, masses and charges > 0"
+            "fractions must be >= 0 and not all zero, masses, charges and mean free "
+            "paths > 0"
         )
     f = f / np.sum(f)
+    if np.any(np.isfinite(lam)):
+        if np.any(v0 != 0):
+            raise ValueError(
+                "mean free paths: the collisional law starts the ions at rest"
+            )
+        return _out(
+            _collisional_mixture(
+                np.abs(_array(voltage)), _array(gap), f, m.astype(float), z, lam
+            )
+        )
     nodes, weights = np.polynomial.legendre.leggauss(64)
     t = 0.5 * (nodes + 1.0)
 
