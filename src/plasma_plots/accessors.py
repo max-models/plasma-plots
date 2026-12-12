@@ -6744,6 +6744,64 @@ class DatasetPlots:
         )
 
     @with_backend
+    def roofline(
+        self,
+        *,
+        compute,
+        bandwidth,
+        arrows=None,
+        ax=None,
+        xlim=None,
+        ylim=None,
+        title: str | None = None,
+        xlabel: str | None = None,
+        ylabel: str | None = None,
+        backend: Backend | None = None,
+    ):
+        """Plot this Dataset's measured codes against a machine's roofline.
+
+        The Dataset has a ``case`` dimension with ``intensity`` and ``performance``, and
+        optionally ``intensity_low`` and ``intensity_high``.
+
+        Parameters
+        ----------
+        backend : {"matplotlib", "plotly", "tikz"}, optional
+            Draw with Matplotlib, as an interactive Plotly figure, or as TikZ/pgfplots code for
+            LaTeX (in ``result.fig``; needs plotly or maxplotlib, see
+            :mod:`plasma_plots.plotly_backend` and :mod:`plasma_plots.tikz_backend`). Default:
+            the one set with :func:`plasma_plots.set_backend`, ``"matplotlib"`` unless changed.
+
+        Returns
+        -------
+        PlotResult
+            The figure, the axes and the drawn ceilings and points.
+
+        See Also
+        --------
+        plasma_plots.charts.plot_roofline : The function behind this method.
+
+        Examples
+        --------
+        >>> cases.plasma.plot.roofline(
+        ...     compute={"FP64 peak": 80.6}, bandwidth={"DRAM": 33.0}
+        ... )
+        """
+        from .charts import plot_roofline
+
+        return plot_roofline(
+            self._dataset,
+            compute=compute,
+            bandwidth=bandwidth,
+            arrows=arrows,
+            ax=ax,
+            xlim=xlim,
+            ylim=ylim,
+            title=title,
+            xlabel=xlabel,
+            ylabel=ylabel,
+        )
+
+    @with_backend
     def energy_balance(
         self,
         *,

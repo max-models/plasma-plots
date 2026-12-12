@@ -3251,6 +3251,40 @@ save(
     "charts_cross_sections.png",
 )
 
+# a roofline: measured codes against a laptop core's compute and bandwidth ceilings
+cases_rf = xr.Dataset(
+    {
+        "intensity": ("case", [1.35, 1.42, 1.44, 4.14, 2.32, 10.66, 0.69]),
+        "performance": ("case", [6.94, 9.33, 10.44, 13.1, 3.26, 6.68, 0.53]),
+        "intensity_low": ("case", [1.33, 1.41, 1.42, 4.07, 2.11, 10.17, 0.59]),
+        "intensity_high": ("case", [1.37, 1.43, 1.46, 4.22, 2.58, 11.2, 0.82]),
+    },
+    coords={
+        "case": [
+            "3D slab",
+            "vectorised push",
+            "vectorised deposit",
+            "float32 markers",
+            "1D Landau",
+            "2D E×B",
+            "1D two-stream",
+        ]
+    },
+)
+save(
+    cases_rf.plasma.plot.roofline(
+        compute={"FP64 AVX2 FMA": 80.6, "FP64 scalar": 13.1},
+        bandwidth={"L1": 392.0, "L2": 147.0, "DRAM": 33.0},
+        arrows=[
+            ("3D slab", "vectorised push"),
+            ("vectorised push", "vectorised deposit"),
+            ("vectorised deposit", "float32 markers"),
+        ],
+        ylim=(0.1, 300),
+    ),
+    "charts_roofline.png",
+)
+
 # a matrix: the 5-point Laplacian on an 8 x 8 grid, split over four ranks
 nx_ch = 8
 eye_ch = np.eye(nx_ch)

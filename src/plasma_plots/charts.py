@@ -10,13 +10,14 @@ category, Datasets of such arrays, or plain dicts:
 - :func:`plot_twin` and :func:`plot_stacked`: profiles over the same coordinate with two value
   axes, or one panel per profile;
 - :func:`plot_cross_sections`: collision cross sections over energy, on log-log axes;
+- :func:`plot_roofline`: measured codes against a machine's compute and bandwidth ceilings;
 - :func:`plot_matrix`: the non-zero pattern or the values of a (sparse) matrix;
 - :func:`plot_child_langmuir`: a measured current density against the Child–Langmuir law;
 - :func:`plot_variables`: every variable of a Dataset in a grid of panels.
 
 The accessors expose them as ``array.plasma.plot.scan``, ``.breakdown``, ``.twin``, ``.stacked``,
 ``.cross_sections``, ``.matrix``, ``.child_langmuir`` and ``dataset.plasma.plot.variables``,
-``.breakdown``, ``.cross_sections``.
+``.breakdown``, ``.cross_sections``, ``.roofline``.
 
 Examples
 --------
@@ -767,6 +768,208 @@ def plot_cross_sections(
         )
         if any(label for label, *_ in entries) or reference is not None:
             ax.legend(fontsize="small")
+        _finish(fig, tight=own)
+    return PlotResult(fig, ax, artists)
+
+
+# ---------------------------------------------------------------------------------------------
+# Rooflines
+# ---------------------------------------------------------------------------------------------
+
+
+def plot_roofline(
+    points=None,
+    *,
+    compute,
+    bandwidth,
+    arrows=None,
+    ax=None,
+    xlim=None,
+    ylim=None,
+    title: str | None = None,
+    xlabel: str | None = None,
+    ylabel: str | None = None,
+):
+    """Plot measured performance against a machine's roofline, on log-log axes.
+
+    A roofline bounds the rate of a code by its arithmetic intensity: below the intensity where
+    a bandwidth slope meets the peak (its ridge) memory limits the rate, above it the compute
+    peak. Each compute ceiling is a horizontal line from the highest bandwidth slope on; each
+    bandwidth ceiling a slope up to the highest compute ceiling. The measured codes are points,
+    with error bars on the intensity, which is the less certain of the two.
+
+    Parameters
+    ----------
+    points : xarray.Dataset, optional
+        The measured codes over a ``case`` dimension: ``intensity`` (flop per byte) and
+        ``performance`` (in the unit of ``compute``, e.g. GFLOP/s), optionally
+        ``intensity_low`` and ``intensity_high`` for error bars. Default: the roofline alone.
+    compute : dict of str to float
+        The compute ceilings by name, e.g. ``{"FP64 AVX2 FMA": 80.6, "FP64 scalar": 13.1}``;
+        the highest is drawn solid, the others dashed.
+    bandwidth : dict of str to float
+        The bandwidth ceilings by name, in the unit of ``compute`` per flop/byte (GB/s for
+        GFLOP/s), e.g. ``{"L1": 392, "DRAM": 33.0}``.
+    arrows : list of (str, str), optional
+        Arrows from one case to another, e.g. ``[("before", "after")]`` for an optimisation.
+        Default: none.
+    ax : matplotlib.axes.Axes, optional
+        The axes to draw into. Default: a new figure.
+    xlim : (float, float), optional
+        The intensity range. Default: from 0.01 to 1000 flop/byte, widened to the points.
+    ylim : (float, float), optional
+        The performance range. Default: from below the lowest point or ceiling to above the
+        highest ceiling, in whole decades.
+    title : str, optional
+        The axes title. Default: ``"Roofline"``.
+    xlabel : str, optional
+        The intensity axis label. Default: ``"arithmetic intensity (flop/byte)"``.
+    ylabel : str, optional
+        The performance axis label. Default: ``"performance (GFLOP/s)"``.
+
+    Returns
+    -------
+    PlotResult
+        The figure, the axes and the drawn ceilings and points.
+
+    Raises
+    ------
+    ValueError
+        If ``compute`` or ``bandwidth`` is empty, ``points`` has no ``case`` dimension or
+        lacks ``intensity`` or ``performance``, or an arrow names an unknown case.
+
+    Examples
+    --------
+    >>> plot_roofline(cases, compute={"FP64 peak": 80.6}, bandwidth={"DRAM": 33.0})
+    >>> cases.plasma.plot.roofline(
+    ...     compute={"FP64 peak": 80.6},
+    ...     bandwidth={"DRAM": 33.0},
+    ...     arrows=[("old", "new")],
+    ... )
+    """
+    from .plotting import PlotResult, _finish, _plot_style
+
+    if not compute or not bandwidth:
+        raise ValueError(
+            "a roofline needs at least one compute and one bandwidth ceiling"
+        )
+    names, intensity, performance, low, high = [], np.zeros(0), np.zeros(0), None, None
+    if points is not None:
+        if "case" not in points.dims:
+            raise ValueError(
+                f"points must have a 'case' dimension; got {tuple(points.dims)}"
+            )
+        missing = {"intensity", "performance"} - set(points.data_vars)
+        if missing:
+            raise ValueError(f"points lacks {sorted(missing)}")
+        names = [str(name) for name in points["case"].values]
+        intensity = np.asarray(points["intensity"], dtype=float)
+        performance = np.asarray(points["performance"], dtype=float)
+        low = np.asarray(points.get("intensity_low", points["intensity"]), dtype=float)
+        high = np.asarray(
+            points.get("intensity_high", points["intensity"]), dtype=float
+        )
+    for start, end in arrows or ():
+        for name in (start, end):
+            if name not in names:
+                raise ValueError(f"arrow names the unknown case {name!r}")
+    peak = max(compute.values())
+    widest = max(bandwidth.values())
+    if xlim is None:
+        xlim = (
+            np.min(intensity / 3, initial=1e-2),
+            np.max(intensity * 3, initial=1e3),
+        )
+    if ylim is None:
+        lowest = np.min(performance / 3, initial=min(compute.values()) / 10)
+        ylim = (10 ** np.floor(np.log10(lowest)), 10 ** np.ceil(np.log10(peak * 2)))
+    with _plot_style():
+        own = ax is None
+        fig, ax = _new_axes(ax, figsize=(7.5, 6.5))
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        artists = []
+        for i, (name, rate) in enumerate(
+            sorted(bandwidth.items(), key=lambda item: -item[1])
+        ):
+            ridge = peak / rate
+            artists += ax.plot(
+                [xlim[0], ridge], [rate * xlim[0], peak], color=f"C{i}", lw=2.0
+            )
+            # along the slope, where it enters the axes, each further right than the one
+            # above, so that close slopes do not share a place
+            at = max(xlim[0] * 1.6, ylim[0] * 2.5 / rate) * 2.2**i
+            if at < ridge / 2:
+                ax.text(
+                    at,
+                    rate * at * 1.25,
+                    f"{name} {rate:g}",
+                    color=f"C{i}",
+                    fontsize="small",
+                    rotation=np.degrees(np.arctan(rate)),
+                    rotation_mode="anchor",
+                    transform_rotates_text=True,
+                )
+        for i, (name, rate) in enumerate(
+            sorted(compute.items(), key=lambda item: -item[1])
+        ):
+            artists += ax.plot(
+                [rate / widest, xlim[1]],
+                [rate, rate],
+                color="k",
+                lw=1.6 if i == 0 else 1.2,
+                ls=("-", "--", ":", "-.")[i % 4],
+            )
+            ax.text(
+                xlim[1] / 1.3,
+                rate * 1.12,
+                f"{name} {rate:g}",
+                ha="right",
+                fontsize="small",
+            )
+        markers = "osD^vP*Xh<>"
+        for i, name in enumerate(names):
+            artists.append(
+                ax.errorbar(
+                    intensity[i],
+                    performance[i],
+                    xerr=[[intensity[i] - low[i]], [high[i] - intensity[i]]],
+                    fmt=markers[i % len(markers)],
+                    ms=7,
+                    color=f"C{i % 10}",
+                    mec="k",
+                    mew=0.6,
+                    capsize=2,
+                    label=name,
+                )
+            )
+        index = {name: i for i, name in enumerate(names)}
+        for start, end in arrows or ():
+            a, b = index[start], index[end]
+            artists.append(
+                ax.annotate(
+                    "",
+                    xy=(intensity[b], performance[b]),
+                    xytext=(intensity[a], performance[a]),
+                    arrowprops={"arrowstyle": "->", "color": "0.25", "lw": 1.3},
+                )
+            )
+        ax.set(
+            xlim=xlim,
+            ylim=ylim,
+            xlabel=xlabel or "arithmetic intensity (flop/byte)",
+            ylabel=ylabel or "performance (GFLOP/s)",
+            title="Roofline" if title is None else title,
+        )
+        if names:
+            # below the axes: a side legend does not fit a phone's width
+            ax.legend(
+                loc="upper center",
+                bbox_to_anchor=(0.5, -0.13),
+                ncol=2,
+                fontsize="small",
+                frameon=False,
+            )
         _finish(fig, tight=own)
     return PlotResult(fig, ax, artists)
 

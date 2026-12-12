@@ -1,6 +1,6 @@
 ---
 title: Charts and styles
-description: Parameter scans, breakdowns, twin and stacked profiles, cross sections, matrices, the Child–Langmuir law, Dataset overviews, and the named styles.
+description: Parameter scans, breakdowns, twin and stacked profiles, cross sections, rooflines, matrices, the Child–Langmuir law, Dataset overviews, and the named styles.
 ---
 
 import PlotlyFigure from '@max-models/starlight-theme/components/PlotlyFigure.astro';
@@ -119,6 +119,29 @@ entry. Non-positive values are left out on a log axis. `reference=` draws fits
 or theory over the tabulated range.
 
 ![Tabulated detachment and neutralization cross sections against their analytic fits](../../../assets/figures/charts_cross_sections.png)
+
+## Rooflines
+
+```python
+cases.plasma.plot.roofline(
+    compute={"FP64 AVX2 FMA": 80.6, "FP64 scalar": 13.1},
+    bandwidth={"L1": 392.0, "L2": 147.0, "DRAM": 33.0},
+    arrows=[
+        ("3D slab", "vectorised push"),
+        ("vectorised push", "vectorised deposit"),
+    ],
+)
+```
+
+A roofline bounds a code's rate by its arithmetic intensity, the flops per byte
+it moves. `cases` is a Dataset over a `case` dimension with `intensity` and
+`performance`, and optionally `intensity_low` and `intensity_high` for error
+bars. `compute=` and `bandwidth=` give the machine's ceilings by name, in
+GFLOP/s and GB/s. Each bandwidth slope rises until it meets the highest compute
+ceiling, and each compute ceiling starts on the highest slope. `arrows=` links
+cases, for example the steps of an optimisation.
+
+![A laptop core's roofline with seven particle-in-cell cases, one of them through three optimisations](../../../assets/figures/charts_roofline.png)
 
 ## Matrices
 
