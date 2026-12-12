@@ -416,6 +416,8 @@ Plots of one dataset, as dataset.plasma.plot.<kind>(...).
   - e.g. `deposited.plasma.plot.breakdown(sort=True, total=True)`
 - `dataset.plasma.plot.cross_sections(*, ax=None, reference=None, markers=True, logx=True, logy=True, title=None, xlabel=None, ylabel=None, backend=None)`: Plot this Dataset's cross sections over energy, one line per variable.
   - e.g. `catalogue.plasma.plot.cross_sections()`
+- `dataset.plasma.plot.roofline(*, compute, bandwidth, arrows=None, ax=None, xlim=None, ylim=None, title=None, xlabel=None, ylabel=None, backend=None)`: Plot this Dataset's measured codes against a machine's roofline.
+  - e.g. `cases.plasma.plot.roofline(compute={"FP64 peak": 80.6}, bandwidth={"DRAM": 33.0})`
 - `dataset.plasma.plot.energy_balance(*, energy, sources=None, sinks=None, cumulative=False, tolerance=None, show_terms=True, title=None, backend=None)`: Plot the energy balance of an open system: the energy, its sources and losses, the error.
   - e.g. `log.plasma.plot.energy_balance(energy="energy", sources="source", sinks="wall_loss", tolerance=1e-10)`
 
@@ -631,7 +633,7 @@ What the methods return, with their fields (`help()` on the class explains each)
 The same plots and diagnostics as functions of arrays, e.g. `plot_slice(phi.isel(t=-1))`; each accessor method names its function first under See Also, and `help()` shows the parameters.
 
 - `plasma_plots.plotting`: `save_figure`, `shared_run_label`, `logical_grids`, `physical_grids`, `prepare_view`, `plot_timeseries`, `prepare_lineout`, `plot_lineout`, `prepare_vector`, `plot_vector`, `prepare_volume_slices`, `plot_volume_slices`, `prepare_compare`, `plot_compare`, `pyvista_volume`, `show_equilibrium`, `color_limits`, `plot_slice`, `plot_panels`, `animate_slices`, `animate_fields`, `save_frames`, `plot_scalars`, `plot_convergence`, `plot_dispersion`, `save_all_scalars`, `prepare_orbits`, `plot_marker_trajectories`, `resolve_marker_selection`, `prepare_marker_scatter`, `plot_marker_scatter`, `animate_markers`, `plot_marker_paths`, `plot_field_with_orbits`, `prepare_orbit_classification`, `plot_orbit_classification`, `prepare_continuous_spectrum`, `plot_continuous_spectrum`, `plot_equilibrium_profile`, `energy_names`, `plot_energy_budget`, `plot_profiles`, `plot_orbit_poloidal`, `plot_orbit_quantities`, `animate_lines`, `plot_measured_vs_theory`, `plot_orbit_grid`, `plot_critical_points`, `plot_weight_histogram`, `plot_marker_density`, `plot_lost_fraction`, `plot_loss_map`
-- `plasma_plots.charts`: `prepare_scan`, `plot_scan`, `prepare_breakdown`, `plot_breakdown`, `plot_twin`, `plot_stacked`, `plot_cross_sections`, `matrix_entries`, `plot_matrix`, `plot_child_langmuir`, `plot_variables`
+- `plasma_plots.charts`: `prepare_scan`, `plot_scan`, `prepare_breakdown`, `plot_breakdown`, `plot_twin`, `plot_stacked`, `plot_cross_sections`, `plot_roofline`, `matrix_entries`, `plot_matrix`, `plot_child_langmuir`, `plot_variables`
 - `plasma_plots.phase_space`: `phase_space_histogram`, `plot_phase_space`
 - `plasma_plots.geometry`: `shapes`, `draw_geometry`, `dimension_chains`, `dimension_line`, `plot_domain`
 - `plasma_plots.trees`: `quadtree_cells`, `build_quadtree`, `barnes_hut_walk`, `plot_quadtree`, `animate_quadtree`
