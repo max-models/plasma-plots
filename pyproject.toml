@@ -72,6 +72,11 @@ optional-dependencies.pyvista = [
   "imageio",
   "pyvista",
 ]
+# plasma_plots.from_sapic_hdf5 and save_amr_vtk: SAPIC's HDF5 dumps as VTK AMR
+optional-dependencies.sapic = [
+  "h5py",
+  "pyvista",
+]
 # plasma_plots.scene: trame-pyvista exports the vtk.js page, nest-asyncio2 starts its server
 optional-dependencies.scene = [
   "nest-asyncio2",
