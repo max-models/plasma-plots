@@ -8,7 +8,8 @@ import PlotlyFigure from '@max-models/starlight-theme/components/PlotlyFigure.as
 An AMR code (a quadtree PIC code such as SAPIC, a block-structured code) covers
 its domain with rectangular leaves of several sizes. plasma-plots draws them
 from plain arrays: the corners of every leaf, and optionally its level, its
-owning rank and its particles. No reader of a code's files is needed. The
+owning rank and its particles. Only SAPIC's HDF5 dumps have a reader
+(`from_sapic_hdf5`, below); every other code's leaves come as arrays. The
 functions are in [`plasma_plots.amr`](/plasma-plots/api/plasma_plots/amr/).
 
 ## Leaves by level
@@ -85,3 +86,26 @@ frame. The color scale is fixed over the animation. The refinement follows the
 blob as it drifts. With `backend="plotly"` the frames get a slider.
 
 <PlotlyFigure src="/plotly/plotly_amr_movie.plotly.json" poster="/plotly/plotly_amr_movie.png" posterDark="/plotly/plotly_amr_movie.dark.png" />
+
+## SAPIC's dumps
+
+SAPIC writes its fields to HDF5: a table of leaves (their level and
+coordinates) and, per field, the 9 x 9 interior points of every leaf. Every
+leaf holds the same block at every level, so the tree is a block-structured
+mesh and the plots above work on it directly.
+
+```python
+run = plasma_plots.from_sapic_hdf5({"phi": "phi.h5", "rho": "rho.h5"})
+plasma_plots.plot_amr(run.cells, run.fields["rho"].mean(axis=(1, 2)), log=True)
+```
+
+`save_amr_vtk` writes the tree as a `vtkOverlappingAMR` for ParaView, one
+block per leaf and one AMR level per refinement level: nothing is resampled,
+*AMR Blocks* shows the grid, and a slice takes the finest level at each point.
+The fields become point data ("level" too). ParaView reads level 0 only by
+default; set *Default Number Of Levels* to 0 for all of them. `flat_level=`
+also writes a uniform grid at one level, for line plots and volume rendering.
+
+```python
+plasma_plots.save_amr_vtk(run, "run.vth", flat_level=4)
+```

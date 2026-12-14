@@ -209,6 +209,7 @@ from .openpmd import from_openpmd, openpmd_meshes
 from .plotly_backend import get_backend, get_math, set_backend, set_math
 from .plotting import save_figure
 from .pyvista_plots import scene, scene_to_plotly
+from .sapic import from_sapic_hdf5, save_amr_vtk
 from .styles import get_style, set_style, style
 from .trees import animate_quadtree, plot_quadtree
 
@@ -225,6 +226,8 @@ __all__ = [
     "from_desc",
     "from_gvec",
     "from_openpmd",
+    "from_sapic_hdf5",
+    "save_amr_vtk",
     "get_backend",
     "get_math",
     "get_style",
