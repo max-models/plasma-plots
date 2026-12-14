@@ -1,6 +1,6 @@
 """Adaptive mesh refinement: the leaves of a refined mesh, and fields stored on them.
 
-An AMR code (a quadtree PIC code such as SAPIC, a block-structured code) covers its domain with
+An AMR code (a quadtree PIC code, a block-structured code) covers its domain with
 rectangular leaves of several sizes. :class:`AMRCells` holds them as plain arrays: the lower and
 upper corner of every leaf, its refinement level, and optionally the MPI rank that owns it and
 the particles it holds. :func:`amr_cells` builds one from an ``(n, 4)`` array of boxes

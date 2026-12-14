@@ -72,8 +72,8 @@ optional-dependencies.pyvista = [
   "imageio",
   "pyvista",
 ]
-# plasma_plots.from_sapic_hdf5 and save_amr_vtk: SAPIC's HDF5 dumps as VTK AMR
-optional-dependencies.sapic = [
+# plasma_plots.from_amr_hdf5 and save_amr_vtk: HDF5 quadtree dumps as VTK AMR
+optional-dependencies.amr = [
   "h5py",
   "pyvista",
 ]

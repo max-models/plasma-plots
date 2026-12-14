@@ -1,9 +1,9 @@
-"""SAPIC's HDF5 dumps: the reader, the AMR blocks and the VTK AMR file."""
+"""HDF5 dumps of a quadtree: the reader, the AMR blocks and the VTK AMR file."""
 
 import numpy as np
 import pytest
 
-from plasma_plots.sapic import SapicAMR, _level_indices, from_sapic_hdf5, save_amr_vtk
+from plasma_plots.amr_hdf5 import AMRDump, _level_indices, from_amr_hdf5, save_amr_vtk
 
 N = 9  # points per leaf
 CELLS = N - 1
@@ -11,7 +11,7 @@ SIZE = 1.0
 
 
 def _coord(index: int, level: int) -> int:
-    """SAPIC's leaf coordinate: the level index, bit-reversed, shifted into bits 1..level."""
+    """The leaf coordinate: the level index, bit-reversed, shifted into bits 1..level."""
     bits = 0
     for i in range(level):
         bits |= ((index >> i) & 1) << (level - 1 - i)
@@ -76,17 +76,18 @@ def test_reads_one_file_per_field(tmp_path):
     phi_path = _write(tmp_path / "phi.h5", {"phi": phi}, level, coord)
     rho_path = _write(tmp_path / "rho.h5", {"rho": rho}, level, coord)
 
-    run = from_sapic_hdf5({"phi": phi_path, "rho": rho_path})
+    run = from_amr_hdf5({"phi": phi_path, "rho": rho_path})
 
-    assert isinstance(run, SapicAMR)
+    assert isinstance(run, AMRDump)
     assert len(run.cells) == 7
     assert run.cells.levels.tolist() == level.tolist()
     assert run.cells.extent == (0.0, 1.0, 0.0, 1.0)
     assert run.n_interior == (N, N) and run.cells_per_leaf == (CELLS, CELLS)
     assert run.indices.tolist() == index.tolist()
     assert set(run.fields) == {"phi", "rho"}
-    assert np.array_equal(run.fields["phi"], phi)
-    assert np.array_equal(run.fields["rho"], rho)
+    assert run.fields["phi"].shape == (7, N, N)
+    assert np.array_equal(run.fields["phi"], phi.reshape(7, N, N))
+    assert np.array_equal(run.fields["rho"], rho.reshape(7, N, N))
     # the refined level-1 leaf (0, 0) is gone, its four level-2 children cover it
     assert np.allclose(run.cells.lower[0], [0.5, 0.0])
     assert np.allclose(run.cells.upper[0], [1.0, 0.5])
@@ -112,7 +113,7 @@ def test_reads_all_fields_of_one_file(tmp_path):
         names=["phi", "rho"],
     )
 
-    run = from_sapic_hdf5(path)
+    run = from_amr_hdf5(path)
 
     assert set(run.fields) == {"phi", "rho"}
 
@@ -124,7 +125,7 @@ def test_rejects_files_from_different_trees(tmp_path):
     rho_path = _write(tmp_path / "rho.h5", {"rho": phi[:-1]}, level[:-1], coord[:-1])
 
     with pytest.raises(ValueError, match="different trees"):
-        from_sapic_hdf5({"phi": phi_path, "rho": rho_path})
+        from_amr_hdf5({"phi": phi_path, "rho": rho_path})
 
 
 def test_save_amr_vtk_round_trips_through_vtk(tmp_path):
@@ -138,7 +139,7 @@ def test_save_amr_vtk_round_trips_through_vtk(tmp_path):
         coord,
         names=["phi", "rho"],
     )
-    run = from_sapic_hdf5(path)
+    run = from_amr_hdf5(path)
 
     amr_path, flat_path = save_amr_vtk(run, tmp_path / "run.vth", flat_level=2)
     assert amr_path.endswith("run.vth") and flat_path.endswith("run_flat.vti")
@@ -163,7 +164,7 @@ def test_save_amr_vtk_round_trips_through_vtk(tmp_path):
             assert np.allclose(
                 np.array(block.GetPointData().GetArray("phi")), (gx + 2 * gy).ravel()
             )
-            # VTK renumbers the levels 0..n-1; "level" keeps SAPIC's
+            # VTK renumbers the levels 0..n-1; "level" keeps the dump's
             assert np.allclose(
                 np.array(block.GetPointData().GetArray("level")), lvl + 1
             )
