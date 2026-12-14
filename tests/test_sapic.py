@@ -85,8 +85,9 @@ def test_reads_one_file_per_field(tmp_path):
     assert run.n_interior == (N, N) and run.cells_per_leaf == (CELLS, CELLS)
     assert run.indices.tolist() == index.tolist()
     assert set(run.fields) == {"phi", "rho"}
-    assert np.array_equal(run.fields["phi"], phi)
-    assert np.array_equal(run.fields["rho"], rho)
+    assert run.fields["phi"].shape == (7, N, N)
+    assert np.array_equal(run.fields["phi"], phi.reshape(7, N, N))
+    assert np.array_equal(run.fields["rho"], rho.reshape(7, N, N))
     # the refined level-1 leaf (0, 0) is gone, its four level-2 children cover it
     assert np.allclose(run.cells.lower[0], [0.5, 0.0])
     assert np.allclose(run.cells.upper[0], [1.0, 0.5])

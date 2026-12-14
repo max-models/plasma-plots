@@ -179,6 +179,11 @@ def from_sapic_hdf5(paths: Mapping[str, str | Path] | str | Path) -> SapicAMR:
 
     level = first_meta["level"]
     size = first_meta["size"]
+    nx, ny = first_meta["n_interior"]
+    fields = {
+        name: np.asarray(values).reshape(len(level), ny, nx)
+        for name, values in fields.items()
+    }
     cells = (first_meta["n_interior"][0] - 1, first_meta["n_interior"][1] - 1)
     if len(level):
         indices = np.array(
