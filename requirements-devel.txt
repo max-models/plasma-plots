@@ -6,4 +6,5 @@
 # struphy allows, so CI tests against the released simgeometry (the 3-D slicing tests skip).
 maxplotlibx @ git+https://github.com/max-models/maxplotlib@devel
 scope-profiler @ git+https://github.com/max-models/scope-profiler@devel
+takeout @ git+https://github.com/max-models/takeout@devel
 tikzfigure @ git+https://github.com/max-models/tikzfigure@devel
