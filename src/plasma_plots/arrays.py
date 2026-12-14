@@ -88,8 +88,10 @@ def logical_dims(data: xr.DataArray | xr.Dataset) -> tuple[str, str, str]:
     )
     if any(name in dims or name in coords for name in best):
         return best
-    if any(name in dims or name in coords for name in CARTESIAN_DIMS):
-        return CARTESIAN_DIMS
+    present = [name for name in CARTESIAN_DIMS if name in dims]
+    if present:
+        absent = [name for name in CARTESIAN_DIMS if name not in dims]
+        return tuple(present + absent)
     return best
 
 

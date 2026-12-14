@@ -180,6 +180,7 @@ def test_newer_major_version():
 
 def test_cartesian_labels_and_physical_slice():
     run = from_takeout(_run())
+    assert plasma_plots.arrays.logical_dims(run) == ("x", "y", "z")
     assert {"X", "Y", "Z"} <= set(run.coords)
     assert run["X"].dims == ("x", "y")
     assert run.density.attrs["label"] == "$n$"
