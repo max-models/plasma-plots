@@ -5578,6 +5578,22 @@ class DatasetPlots:
 
         return plot_cross_spectrum(self._dataset, omega_max=omega_max)
 
+    def _takeout(self, names=()) -> xr.Dataset:
+        """This Dataset, with takeout's markers in plasma-plots' layout when they apply."""
+        from .takeout import is_takeout, markers, takeout_kind
+
+        if not is_takeout(self._dataset):
+            return self._dataset
+        layout = takeout_kind(self._dataset)
+        if layout == "output" and "sample" not in self._dataset.dims:
+            return self._dataset
+        if layout not in ("output", "beam-markers"):
+            return self._dataset
+        converted = markers(self._dataset)
+        if all(name is None or name in converted for name in names):
+            return converted
+        return self._dataset
+
     @with_backend
     def trajectories(
         self,
@@ -6640,22 +6656,6 @@ class DatasetPlots:
             title=title,
             **selection,
         )
-
-    def _takeout(self, names=()) -> xr.Dataset:
-        """This Dataset, with takeout's markers in plasma-plots' layout when they apply."""
-        from .takeout import is_takeout, markers, takeout_kind
-
-        if not is_takeout(self._dataset):
-            return self._dataset
-        layout = takeout_kind(self._dataset)
-        if layout == "output" and "sample" not in self._dataset.dims:
-            return self._dataset
-        if layout not in ("output", "beam-markers"):
-            return self._dataset
-        converted = markers(self._dataset)
-        if all(name is None or name in converted for name in names):
-            return converted
-        return self._dataset
 
     def density(
         self,

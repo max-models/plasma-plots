@@ -157,63 +157,6 @@ def _check_version(data: xr.Dataset) -> None:
         )
 
 
-def from_takeout(source) -> xr.Dataset:
-    """Read a takeout layout and attach the coordinates, labels and frames plots use.
-
-    Parameters
-    ----------
-    source : xarray.Dataset, str, pathlib.Path or takeout.FieldMap
-        The dataset, a path ``xarray.open_dataset`` reads, or an object with the map's
-        ``dataset`` attribute (takeout's ``FieldMap``). The layout is recognised from its
-        ``Conventions`` attribute.
-
-    Returns
-    -------
-    xarray.Dataset
-        The dataset, in memory, with ``X``, ``Y`` and ``Z`` over its spatial dimensions and
-        ``label``/``long_name`` on the known variables and coordinates. Calling
-        :func:`from_takeout` again changes nothing.
-
-    Raises
-    ------
-    ValueError
-        If the source is not in one of takeout's layouts, or its major version is newer than
-        this plasma-plots reads.
-
-    See Also
-    --------
-    plasma_plots.from_openpmd : Particles from openPMD files, as a marker Dataset.
-    plasma_plots.from_gvec : GVEC equilibria in plasma-plots' flux coordinates.
-
-    Examples
-    --------
-    >>> run = plasma_plots.from_takeout("run.nc")
-    >>> run.potential.isel(t=-1).plasma.plot.slice(x="x", y="y", coords="physical")
-    >>> plasma_plots.from_takeout(run) is run or run.equals(
-    ...     plasma_plots.from_takeout(run)
-    ... )
-    True
-    """
-    if isinstance(source, xr.Dataset):
-        data = source
-    elif isinstance(source, str | Path):
-        with xr.open_dataset(source) as opened:
-            data = opened.load()
-    elif hasattr(source, "dataset"):
-        data = source.dataset
-    else:
-        raise TypeError(
-            "from_takeout takes an xarray.Dataset, a path or an object with a dataset"
-        )
-    if not is_takeout(data):
-        raise ValueError(
-            "not a takeout dataset: expected the Conventions attribute of the output, "
-            f"field-map or beam-markers layout ({', '.join(CONVENTIONS)})"
-        )
-    _check_version(data)
-    return _decorate(data.copy())
-
-
 def _frames(data: xr.Dataset) -> str:
     """The ``frame`` attribute, Cartesian when absent."""
     frame = data.attrs.get("frame", "cartesian")
@@ -343,6 +286,63 @@ def _decorate(data: xr.Dataset) -> xr.Dataset:
     return data
 
 
+def from_takeout(source) -> xr.Dataset:
+    """Read a takeout layout and attach the coordinates, labels and frames plots use.
+
+    Parameters
+    ----------
+    source : xarray.Dataset, str, pathlib.Path or takeout.FieldMap
+        The dataset, a path ``xarray.open_dataset`` reads, or an object with the map's
+        ``dataset`` attribute (takeout's ``FieldMap``). The layout is recognised from its
+        ``Conventions`` attribute.
+
+    Returns
+    -------
+    xarray.Dataset
+        The dataset, in memory, with ``X``, ``Y`` and ``Z`` over its spatial dimensions and
+        ``label``/``long_name`` on the known variables and coordinates. Calling
+        :func:`from_takeout` again changes nothing.
+
+    Raises
+    ------
+    ValueError
+        If the source is not in one of takeout's layouts, or its major version is newer than
+        this plasma-plots reads.
+
+    See Also
+    --------
+    plasma_plots.from_openpmd : Particles from openPMD files, as a marker Dataset.
+    plasma_plots.from_gvec : GVEC equilibria in plasma-plots' flux coordinates.
+
+    Examples
+    --------
+    >>> run = plasma_plots.from_takeout("run.nc")
+    >>> run.potential.isel(t=-1).plasma.plot.slice(x="x", y="y", coords="physical")
+    >>> plasma_plots.from_takeout(run) is run or run.equals(
+    ...     plasma_plots.from_takeout(run)
+    ... )
+    True
+    """
+    if isinstance(source, xr.Dataset):
+        data = source
+    elif isinstance(source, str | Path):
+        with xr.open_dataset(source) as opened:
+            data = opened.load()
+    elif hasattr(source, "dataset"):
+        data = source.dataset
+    else:
+        raise TypeError(
+            "from_takeout takes an xarray.Dataset, a path or an object with a dataset"
+        )
+    if not is_takeout(data):
+        raise ValueError(
+            "not a takeout dataset: expected the Conventions attribute of the output, "
+            f"field-map or beam-markers layout ({', '.join(CONVENTIONS)})"
+        )
+    _check_version(data)
+    return _decorate(data.copy())
+
+
 def _variable(data: xr.Dataset | xr.DataArray, name) -> xr.DataArray:
     """Select the coordinate by a name, a position, a value or ``"first"``/``"last"``."""
     if not isinstance(name, str) or name in ("first", "last"):
@@ -360,59 +360,6 @@ def _selected(data: xr.Dataset | xr.DataArray, dim: str, value):
     if dim in data.coords:
         return data.sel({dim: float(value)}, method="nearest")
     return data.isel({dim: int(value)})
-
-
-def markers(
-    data: xr.Dataset,
-    *,
-    snapshot: int | float | None = None,
-    species: str | None = None,
-) -> xr.Dataset:
-    """Convert takeout's markers to plasma-plots' marker layout.
-
-    The marker samples of the output layout (``sample_x``, ``sample_vx``, ``sample_weight``
-    on ``(t, species, sample)``) become ``x``, ``vx``, ``weighting`` on ``(t, marker)``, with
-    the species as a variable over ``marker``; the beam markers' ``position``/``velocity`` on
-    ``component`` become ``x``, ``y``, ``z``/``vx``, ``vy``, ``vz``.
-
-    Parameters
-    ----------
-    data : xarray.Dataset
-        A takeout output or beam-marker Dataset.
-    snapshot : int or float, optional
-        Select one record of ``t`` at the conversion (an integer is a position, ``-1`` the
-        last; a float the nearest value). Default: keep every record.
-    species : str, optional
-        One species of the output layout by name. Default: all of them.
-
-    Returns
-    -------
-    xarray.Dataset
-        The markers over ``marker`` (and ``t`` for the samples), the padded rows dropped.
-
-    Raises
-    ------
-    ValueError
-        If ``data`` has neither the output samples nor the beam-marker positions.
-
-    See Also
-    --------
-    plasma_plots.from_takeout : The dataset reader.
-    plasma_plots.phase_space.plot_phase_space : The phase-space plot of these markers.
-
-    Examples
-    --------
-    >>> markers = plasma_plots.from_takeout(run).plasma.data.markers(snapshot=-1)
-    >>> markers.plasma.plot.phase_space(x="x", v="vx", species="species", t=-1)
-    """
-    layout = takeout_kind(data)
-    if layout == "beam-markers":
-        return _beam_markers(data)
-    if "sample" not in data.dims:
-        raise ValueError(
-            "this takeout dataset has no marker samples ('sample' is missing)"
-        )
-    return _samples(data, snapshot=snapshot, species=species)
 
 
 def _samples(
@@ -487,6 +434,59 @@ def _beam_markers(data: xr.Dataset) -> xr.Dataset:
         out = out.expand_dims(t=[0.0])
         out["t"].attrs = {"units": "s", "long_name": "time", "label": "$t$"}
     return _add_labels(out)
+
+
+def markers(
+    data: xr.Dataset,
+    *,
+    snapshot: int | float | None = None,
+    species: str | None = None,
+) -> xr.Dataset:
+    """Convert takeout's markers to plasma-plots' marker layout.
+
+    The marker samples of the output layout (``sample_x``, ``sample_vx``, ``sample_weight``
+    on ``(t, species, sample)``) become ``x``, ``vx``, ``weighting`` on ``(t, marker)``, with
+    the species as a variable over ``marker``; the beam markers' ``position``/``velocity`` on
+    ``component`` become ``x``, ``y``, ``z``/``vx``, ``vy``, ``vz``.
+
+    Parameters
+    ----------
+    data : xarray.Dataset
+        A takeout output or beam-marker Dataset.
+    snapshot : int or float, optional
+        Select one record of ``t`` at the conversion (an integer is a position, ``-1`` the
+        last; a float the nearest value). Default: keep every record.
+    species : str, optional
+        One species of the output layout by name. Default: all of them.
+
+    Returns
+    -------
+    xarray.Dataset
+        The markers over ``marker`` (and ``t`` for the samples), the padded rows dropped.
+
+    Raises
+    ------
+    ValueError
+        If ``data`` has neither the output samples nor the beam-marker positions.
+
+    See Also
+    --------
+    plasma_plots.from_takeout : The dataset reader.
+    plasma_plots.phase_space.plot_phase_space : The phase-space plot of these markers.
+
+    Examples
+    --------
+    >>> markers = plasma_plots.from_takeout(run).plasma.data.markers(snapshot=-1)
+    >>> markers.plasma.plot.phase_space(x="x", v="vx", species="species", t=-1)
+    """
+    layout = takeout_kind(data)
+    if layout == "beam-markers":
+        return _beam_markers(data)
+    if "sample" not in data.dims:
+        raise ValueError(
+            "this takeout dataset has no marker samples ('sample' is missing)"
+        )
+    return _samples(data, snapshot=snapshot, species=species)
 
 
 def _density_profiles(
