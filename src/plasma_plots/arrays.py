@@ -47,6 +47,8 @@ LOGICAL_DIMS = (
     ("rho", "theta_B", "zeta_B"),
     ("rho", "theta_P", "zeta"),
 )
+#: takeout's Cartesian output dimensions, used when none of :data:`LOGICAL_DIMS` matches.
+CARTESIAN_DIMS = ("x", "y", "z")
 
 
 def logical_dims(data: xr.DataArray | xr.Dataset) -> tuple[str, str, str]:
@@ -54,7 +56,8 @@ def logical_dims(data: xr.DataArray | xr.Dataset) -> tuple[str, str, str]:
 
     One of :data:`LOGICAL_DIMS`: the one with the most of its names among the dimensions of
     ``data`` (then among its coordinates, for a slice that selected some away), Struphy's
-    ``("eta1", "eta2", "eta3")`` when none match.
+    ``("eta1", "eta2", "eta3")`` when none match. A takeout output's Cartesian ``x``, ``y``,
+    ``z`` are used when no logical name is there.
 
     Parameters
     ----------
@@ -76,13 +79,20 @@ def logical_dims(data: xr.DataArray | xr.Dataset) -> tuple[str, str, str]:
     ('rho', 'theta_B', 'zeta_B')
     """
     dims, coords = set(data.dims), set(data.coords)
-    return max(
+    best = max(
         LOGICAL_DIMS,
         key=lambda names: (
             sum(n in dims for n in names),
             sum(n in coords for n in names),
         ),
     )
+    if any(name in dims or name in coords for name in best):
+        return best
+    present = [name for name in CARTESIAN_DIMS if name in dims]
+    if present:
+        absent = [name for name in CARTESIAN_DIMS if name not in dims]
+        return tuple(present + absent)
+    return best
 
 
 def periodicity(points: np.ndarray, axis: int) -> str | None:

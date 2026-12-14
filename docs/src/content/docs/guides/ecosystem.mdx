@@ -110,6 +110,14 @@ Distributed arrays are gathered to xarray before plotting; the
 [MPI runs](/plasma-plots/guides/mpi/) guide shows how to mark the ranks' blocks
 on profiles, slices and matrices, and how the plots run on rank 0 only.
 
+## takeout
+
+Runs in the shared max-models output format are plotted without a conversion step:
+`plasma_plots.from_takeout(path)` attaches the physical coordinates and labels, and
+`run.plasma.plot.overview()`, `.density()`, `.fields()` and `.scalars()` draw the run;
+`run.plasma.data.markers()` brings its marker samples into the marker layout. See
+[takeout output](/plasma-plots/guides/takeout/).
+
 ## Figures for papers and pages
 
 The same calls give LaTeX figures with `backend="tikz"` (see

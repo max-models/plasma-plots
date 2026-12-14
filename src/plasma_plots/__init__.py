@@ -110,6 +110,12 @@ What is where
   reads the particles as a marker Dataset (``x``, ``px``, ``vx``, ``weighting``, ``species``,
   in SI units, over ``marker`` and ``t``) for ``phase_space`` and ``scatter``;
   ``plasma_plots.openpmd_meshes(path, iteration=-1)`` the mesh records on their grids.
+* takeout's layouts (the max-models output format, field maps and beam markers):
+  ``plasma_plots.from_takeout("run.nc")`` attaches the physical coordinates, units and labels
+  (``.plasma`` does it too); ``run.plasma.plot.overview()``, ``.density()``, ``.fields()`` and
+  ``.scalars()`` draw a whole run, ``run.plasma.data.markers()`` its marker samples in the
+  layout of ``phase_space`` and ``trajectories``, and a ``FieldMap`` is read through
+  ``from_takeout(field_map)`` (see the "takeout output" guide).
 * Stellarator coils (CoilStellaration, DESC): ``plasma_plots.from_coilset(coilset)`` expands a
   coilset into every coil over ``(coil, s)`` with ``current``, ``length`` and ``curvature``;
   ``plasma_plots.from_boundary(boundary)`` evaluates a ConStellaration boundary (with its
@@ -211,6 +217,7 @@ from .plotting import save_figure
 from .pyvista_plots import scene, scene_to_plotly
 from .sapic import from_sapic_hdf5, save_amr_vtk
 from .styles import get_style, set_style, style
+from .takeout import from_takeout, is_takeout
 from .trees import animate_quadtree, plot_quadtree
 
 __all__ = [
@@ -227,16 +234,18 @@ __all__ = [
     "from_gvec",
     "from_openpmd",
     "from_sapic_hdf5",
-    "save_amr_vtk",
+    "from_takeout",
     "get_backend",
     "get_math",
     "get_style",
     "is_plotting_rank",
+    "is_takeout",
     "mpi_rank",
     "openpmd_meshes",
     "plot_domain",
     "animate_quadtree",
     "plot_quadtree",
+    "save_amr_vtk",
     "save_figure",
     "scene",
     "scene_to_plotly",

@@ -33,6 +33,10 @@ at https://max-models.github.io/plasma-plots.
   `plasma_plots.from_boundary(boundary)` evaluates a ConStellaration `SurfaceRZFourier` over
   `rho=[1]`, `theta`, `zeta` (attrs `minor_radius`, `major_radius`);
   `coils.plasma.plot.coils_3d(color_by=, surface=)` draws them.
+- **takeout.** `plasma_plots.from_takeout(ds_or_path)` reads the max-models output format, field
+  maps and beam markers (recognised by `Conventions`; `.plasma` does it too); a run has
+  `run.plasma.plot.overview()` (and `.density()`, `.fields()`, `.scalars()`), and
+  `run.plasma.data.markers()` brings marker samples into the marker layout.
 - **Return values.** Plots return a `PlotResult` (`.fig`, `.ax`, `.artists`, `.fit_results`,
   `.data`, `.save(path)`, `.show()`, `.to_plotly()`, `.to_tikz()`); Matplotlib animations a
   `FuncAnimation`;
@@ -412,6 +416,14 @@ Plots of one dataset, as dataset.plasma.plot.<kind>(...).
 - `dataset.plasma.plot.variables(names=None, *, cols=None, x=None, y=None, logy=False, title=None, backend=None, **selection)`: Plot every variable of this Dataset in a grid of panels, as a profile or a slice each.
   - e.g. `state.plasma.plot.variables(t=-1)`
   - e.g. `state.plasma.plot.variables(["n", "T"], cols=1, t=0.5)`
+- `dataset.plasma.plot.density(*, x=None, over='t', species=None, at=None, logy=True, **selection)`: Plot the density profile of each species of a takeout run.
+  - e.g. `run.plasma.plot.density(x="x")`
+- `dataset.plasma.plot.fields(*, x=None, y=None, t=-1, **selection)`: Plot every 2-D field of a takeout run at one time, one panel each.
+  - e.g. `run.plasma.plot.fields(x="x", y="y", t=-1)`
+- `dataset.plasma.plot.scalars()`: Plot every scalar and time-only variable of a takeout run.
+  - e.g. `run.plasma.plot.scalars()`
+- `dataset.plasma.plot.overview(*, x=None, y=None, t=-1, at=None, **selection)`: A takeout run at a glance: density profiles, fields and scalar series.
+  - e.g. `run.plasma.plot.overview()`
 - `dataset.plasma.plot.breakdown(*, ax=None, sort=False, total=False, annotate=True, scale=1.0, color=None, title=None, xlabel=None, backend=None)`: Draw this Dataset's scalar variables as horizontal bars, e.g. the power per component.
   - e.g. `deposited.plasma.plot.breakdown(sort=True, total=True)`
 - `dataset.plasma.plot.cross_sections(*, ax=None, reference=None, markers=True, logx=True, logy=True, title=None, xlabel=None, ylabel=None, backend=None)`: Plot this Dataset's cross sections over energy, one line per variable.
@@ -462,6 +474,8 @@ The data behind each plot in DatasetPlots, without rendering it.
 
 - `dataset.plasma.data.trajectories(*, max_markers=200)`: Return the marker-position subset DatasetPlots.trajectories would plot.
   - e.g. `markers.plasma.data.trajectories(max_markers=50)`
+- `dataset.plasma.data.markers(*, snapshot=None, species=None)`: Return takeout's marker samples in plasma-plots' marker layout.
+  - e.g. `run.plasma.data.markers(snapshot=-1).plasma.plot.phase_space(x="x", v="vx", species="species", t=-1)`
 - `dataset.plasma.data.scatter(*, x, y, color=None, color_at=None, **selection)`: Return the per-marker positions and colors DatasetPlots.scatter would plot.
   - e.g. `markers.plasma.data.scatter(x="x", y="y", color="density", t=-1).to_dataframe()`
   - e.g. `markers.plasma.data.scatter(x="x", y="y", color="x", color_at=0, t=-1)  # colored by the start`
@@ -649,6 +663,7 @@ The same plots and diagnostics as functions of arrays, e.g. `plot_slice(phi.isel
 - `plasma_plots.gvec`: `is_gvec`, `from_gvec`
 - `plasma_plots.desc`: `from_desc`
 - `plasma_plots.coils`: `from_coilset`, `from_boundary`, `boundary_from_desc`, `distance_to_surface`, `coil_to_coil_distance`, `plot_boundary_sections`
+- `plasma_plots.takeout`: `is_takeout`, `takeout_kind`, `from_takeout`, `markers`, `plot_density`, `plot_fields`, `plot_scalars`, `plot_overview`
 - `plasma_plots.pyvista_plots`: `is_flat`, `structured_grid`, `push_forward`, `boundary_keys`, `boundary_faces`, `pyvista_isosurface`, `prepare_slices_3d`, `pyvista_slices`, `pyvista_glyphs`, `pyvista_streamlines`, `orbit_polylines`, `pyvista_orbits`, `coil_polylines`, `pyvista_coils`, `pyvista_domain`, `pyvista_surfaces`, `pyvista_points`, `save_vtk`, `save_movie`, `scene_to_plotly`, `scene`
 
 ## Command line: plasma-plots
