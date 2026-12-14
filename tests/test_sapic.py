@@ -92,6 +92,15 @@ def test_reads_one_file_per_field(tmp_path):
     assert np.allclose(run.cells.upper[0], [1.0, 0.5])
 
 
+def index_of(level, coord):
+    return np.array(
+        [
+            [_level_indices([cx], int(lv))[0], _level_indices([cy], int(lv))[0]]
+            for cx, cy, lv in zip(coord[:, 0], coord[:, 1], level)
+        ]
+    )
+
+
 def test_reads_all_fields_of_one_file(tmp_path):
     level, _, coord = _leaves()
     phi, rho = _fields(level, index_of(level, coord))
@@ -106,15 +115,6 @@ def test_reads_all_fields_of_one_file(tmp_path):
     run = from_sapic_hdf5(path)
 
     assert set(run.fields) == {"phi", "rho"}
-
-
-def index_of(level, coord):
-    return np.array(
-        [
-            [_level_indices([cx], int(lv))[0], _level_indices([cy], int(lv))[0]]
-            for cx, cy, lv in zip(coord[:, 0], coord[:, 1], level)
-        ]
-    )
 
 
 def test_rejects_files_from_different_trees(tmp_path):
