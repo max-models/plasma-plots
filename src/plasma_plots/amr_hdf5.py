@@ -1,7 +1,7 @@
-"""SAPIC's HDF5 field dumps: the leaves, the fields on them, and a VTK AMR file for ParaView.
+"""HDF5 dumps of a quadtree mesh: the leaves, the fields on them, and a VTK AMR file.
 
-SAPIC (the explicit electrostatic quadtree PIC code) writes one HDF5 file per dump with the
-parallel writer, or one per field with the serial one:
+A quadtree code writes its fields to HDF5 as a table of leaves and, per field, one block of
+point values per leaf:
 
 ``/domain``
     ``size_x``, ``size_y``, ``n_interior_x/y`` (the points of one leaf), ``nb_x/y`` and
@@ -12,9 +12,8 @@ parallel writer, or one per field with the serial one:
     ``(n_leaves, n_interior_x * n_interior_y)``, the interior points of every leaf, ``i``
     fastest, ghost layers stripped.
 
-Every leaf holds the same block of points at every level (8 x 8 cells, 9 x 9 points; SAPIC's
-``Field2DHandler`` fixes the block size at compile time), so the tree is a block-structured AMR
-mesh. :func:`from_sapic_hdf5` reads it into a :class:`SapicAMR` (the leaves as
+Every leaf holds the same block of points at every level, so the tree is a block-structured AMR
+mesh. :func:`from_amr_hdf5` reads it into an :class:`AMRDump` (the leaves as
 :class:`~plasma_plots.amr.AMRCells`, the fields as ``(n, ny, nx)`` arrays), and
 :func:`save_amr_vtk` writes a ``vtkOverlappingAMR`` (``.vth``) for ParaView: every leaf is one
 block and every level one AMR level, so nothing is resampled and a slice takes the finest level
@@ -26,7 +25,7 @@ one level (for line plots and volume rendering) is written next to it with ``fla
 
 Examples
 --------
->>> run = plasma_plots.from_sapic_hdf5({"phi": "phi.h5", "rho": "rho.h5"})
+>>> run = plasma_plots.from_amr_hdf5({"phi": "phi.h5", "rho": "rho.h5"})
 >>> plasma_plots.plot_amr(run.cells, run.fields["rho"].mean(axis=(1, 2)))
 >>> plasma_plots.save_amr_vtk(run, "run.vth", flat_level=4)
 """
@@ -44,8 +43,8 @@ from .mpi import rank_zero
 
 
 @dataclass(frozen=True)
-class SapicAMR:
-    """A SAPIC dump: the leaves, the fields on them and the domain.
+class AMRDump:
+    """A dump: the leaves, the fields on them and the domain.
 
     Attributes
     ----------
@@ -84,11 +83,11 @@ class SapicAMR:
 
 
 def _level_indices(coord: np.ndarray, level: int) -> np.ndarray:
-    """Decode SAPIC's leaf coordinates to the leaf index at its level.
+    """Decode the leaf coordinates to the leaf index at its level.
 
-    ``Node::computeChildCoord`` stores the refinement path in bits ``1..level`` of a dynamic
-    bitset, the first (coarsest) split at bit 1, and ``Node::domainMin`` weighs bit ``i`` with
-    ``2**-i``: the integer is the bit reversal of the level index, ``coord >> 1`` its bits.
+    The coordinate stores the refinement path in bits ``1..level`` of a dynamic bitset, the
+    first (coarsest) split at bit 1, and the position weighs bit ``i`` with ``2**-i``: the
+    integer is the bit reversal of the level index, ``coord >> 1`` its bits.
     """
     coord = np.asarray(coord, dtype=np.int64)
     if level == 0:
@@ -126,19 +125,18 @@ def _read_one(path: Path) -> tuple[dict, dict[str, np.ndarray]]:
     return {**leaves, **meta}, fields
 
 
-def from_sapic_hdf5(paths: Mapping[str, str | Path] | str | Path) -> SapicAMR:
-    """Read SAPIC's HDF5 field dumps.
+def from_amr_hdf5(paths: Mapping[str, str | Path] | str | Path) -> AMRDump:
+    """Read an HDF5 dump of a quadtree mesh.
 
     Parameters
     ----------
     paths : mapping, str or pathlib.Path
-        ``{name: file}`` for the serial writer, one file per field, or a single file whose
-        ``/fields/<i>`` groups are all read (the parallel writer), named by their ``name``
-        attribute or ``field0``, ``field1``, ...
+        ``{name: file}`` with one file per field, or a single file whose ``/fields/<i>`` groups
+        are all read, named by their ``name`` attribute or ``field0``, ``field1``, ...
 
     Returns
     -------
-    SapicAMR
+    AMRDump
         The leaves, the fields and the domain metadata.
 
     Raises
@@ -148,7 +146,7 @@ def from_sapic_hdf5(paths: Mapping[str, str | Path] | str | Path) -> SapicAMR:
 
     Examples
     --------
-    >>> run = plasma_plots.from_sapic_hdf5({"phi": "phi.h5", "rho": "rho.h5"})
+    >>> run = plasma_plots.from_amr_hdf5({"phi": "phi.h5", "rho": "rho.h5"})
     >>> run.fields["rho"].shape
     (31, 9, 9)
     """
@@ -179,7 +177,11 @@ def from_sapic_hdf5(paths: Mapping[str, str | Path] | str | Path) -> SapicAMR:
 
     level = first_meta["level"]
     size = first_meta["size"]
-    cells = (first_meta["n_interior"][0] - 1, first_meta["n_interior"][1] - 1)
+    nx, ny = first_meta["n_interior"]
+    fields = {
+        name: np.asarray(values).reshape(len(level), ny, nx)
+        for name, values in fields.items()
+    }
     if len(level):
         indices = np.array(
             [
@@ -198,7 +200,7 @@ def from_sapic_hdf5(paths: Mapping[str, str | Path] | str | Path) -> SapicAMR:
         axis=1,
     )
     leaves = AMRCells(lower=lower, upper=lower + width, levels=level)
-    return SapicAMR(
+    return AMRDump(
         cells=leaves,
         fields=fields,
         size=size,
@@ -209,12 +211,12 @@ def from_sapic_hdf5(paths: Mapping[str, str | Path] | str | Path) -> SapicAMR:
     )
 
 
-def to_vtk_amr(dump: SapicAMR):
+def to_vtk_amr(dump: AMRDump):
     """Build a ``vtkOverlappingAMR`` from a dump, one block per leaf.
 
     Parameters
     ----------
-    dump : SapicAMR
+    dump : AMRDump
         The dump.
 
     Returns
@@ -275,7 +277,7 @@ def to_vtk_amr(dump: SapicAMR):
     return amr
 
 
-def _flat_image(dump: SapicAMR, level: int):
+def _flat_image(dump: AMRDump, level: int):
     """Rasterise the blocks onto one uniform grid at the given level (cell data)."""
     import vtk
     from vtk.util.numpy_support import numpy_to_vtk
@@ -316,7 +318,7 @@ def _flat_image(dump: SapicAMR, level: int):
 
 @rank_zero
 def save_amr_vtk(
-    dump: SapicAMR, path: str | Path, *, flat_level: int | None = None
+    dump: AMRDump, path: str | Path, *, flat_level: int | None = None
 ) -> list[str]:
     """Write a dump as a VTK AMR file (``.vth``) for ParaView.
 
@@ -326,7 +328,7 @@ def save_amr_vtk(
 
     Parameters
     ----------
-    dump : SapicAMR
+    dump : AMRDump
         The dump.
     path : str or pathlib.Path
         The ``.vth`` file (the suffix is set to ``.vth``).
