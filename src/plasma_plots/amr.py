@@ -260,6 +260,15 @@ def _on_edges(cells: AMRCells, values: np.ndarray):
     return xe, ye, grid
 
 
+def _dump_field(cells, values):
+    """A dump and a field name as the cells of its points and their values; else unchanged."""
+    from .amr_hdf5 import AMRDump
+
+    if isinstance(cells, AMRDump) and isinstance(values, str):
+        return (*cells.sub_cells(values), values)
+    return cells, values, None
+
+
 def amr_to_grid(
     cells,
     values,
@@ -466,15 +475,6 @@ def draw_cells(ax, cells, *, color="w", linewidth: float = 0.6, cmap=None, alpha
         outlines.set_color(color)
     ax.add_collection(outlines)
     return outlines
-
-
-def _dump_field(cells, values):
-    """A dump and a field name as the cells of its points and their values; else unchanged."""
-    from .amr_hdf5 import AMRDump
-
-    if isinstance(cells, AMRDump) and isinstance(values, str):
-        return (*cells.sub_cells(values), values)
-    return cells, values, None
 
 
 def _cells_and_values(cells, values):
