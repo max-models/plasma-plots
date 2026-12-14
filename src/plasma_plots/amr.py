@@ -163,8 +163,11 @@ def amr_cells(
     ...     lower=corners, upper=corners + sizes, ranks=owner, scale=1e3
     ... )
     """
+    from .amr_hdf5 import AMRDump
     from .trees import QuadtreeCells
 
+    if isinstance(cells, AMRDump):
+        cells = cells.cells
     if isinstance(cells, AMRCells):
         lower, upper = cells.lower, cells.upper
         levels = cells.levels if levels is None else levels
@@ -257,6 +260,15 @@ def _on_edges(cells: AMRCells, values: np.ndarray):
     return xe, ye, grid
 
 
+def _dump_field(cells, values):
+    """A dump and a field name as the cells of its points and their values; else unchanged."""
+    from .amr_hdf5 import AMRDump
+
+    if isinstance(cells, AMRDump) and isinstance(values, str):
+        return (*cells.sub_cells(values), values)
+    return cells, values, None
+
+
 def amr_to_grid(
     cells,
     values,
@@ -275,11 +287,12 @@ def amr_to_grid(
 
     Parameters
     ----------
-    cells : AMRCells or object
-        The leaves (anything :func:`amr_cells` takes).
+    cells : AMRCells, AMRDump or object
+        The leaves (anything :func:`amr_cells` takes). An :class:`~plasma_plots.AMRDump` with a
+        field name as ``values`` is cut into the cells of its leaf blocks first.
     values : array, xarray.DataArray or str
-        One value per leaf, or the name of a variable of the leaves' Dataset. The ``label`` and
-        ``units`` of a DataArray are kept.
+        One value per leaf, or the name of a variable of the leaves' Dataset, or of a field of an
+        ``AMRDump``. The ``label`` and ``units`` of a DataArray are kept.
     level : int, optional
         The refinement level of the grid's cells. Default: the finest leaves'.
     name : str, optional
@@ -306,6 +319,10 @@ def amr_to_grid(
     ... )
     >>> n.plasma.plot.slice(x="x", y="y", overlays={"cells": cells})
     """
+    cells, values, field = _dump_field(cells, values)
+    if field is not None:
+        name = name or field
+        values = np.asarray(values, dtype=float)
     source = cells if isinstance(cells, xr.Dataset) else None
     cells = amr_cells(cells)
     array, _ = _values(cells, values, source)
@@ -461,10 +478,13 @@ def draw_cells(ax, cells, *, color="w", linewidth: float = 0.6, cmap=None, alpha
 
 
 def _cells_and_values(cells, values):
+    cells, values, field = _dump_field(cells, values)
     source = cells if isinstance(cells, xr.Dataset) else None
     cells = amr_cells(cells)
     if values is None:
         return cells, None, ""
+    if field is not None:
+        return cells, np.asarray(values, dtype=float), field
     array, label = _values(cells, values, source)
     return cells, array, label
 
@@ -520,11 +540,15 @@ def plot_amr(
 
     Parameters
     ----------
-    cells : AMRCells or object
-        The leaves (anything :func:`amr_cells` takes, e.g. ``(n, 4)`` boxes or a Dataset).
+    cells : AMRCells, AMRDump or object
+        The leaves (anything :func:`amr_cells` takes, e.g. ``(n, 4)`` boxes or a Dataset). An
+        :class:`~plasma_plots.AMRDump` with a field name as ``values`` draws that field at the
+        resolution of its points: every leaf block is cut into cells (see
+        :meth:`AMRDump.sub_cells`), each with the mean of its four corner points.
     values : array, xarray.DataArray or str, optional
-        One value per leaf, or the name of a variable of the leaves' Dataset; a DataArray's
-        ``label`` and ``units`` name the color bar. Default: the mesh only.
+        One value per leaf, or the name of a variable of the leaves' Dataset, or of a field of an
+        ``AMRDump``; a DataArray's ``label`` and ``units`` name the color bar. Default: the mesh
+        only.
     color : {"level", "rank", "count"} or None, optional
         Without ``values``: what colors the outlines (or the leaves, with ``fill``); ``None``
         draws gray outlines. Default: ``"level"``.
@@ -583,6 +607,8 @@ def plot_amr(
     >>> plot_amr(boxes)  # outlines by level
     >>> plot_amr(cells, color="rank", fill=True)
     >>> plot_amr(cells, density, log=True, points=positions)
+    >>> # an AMRDump: points, not one value per leaf
+    >>> plot_amr(run, "phi", outline_color="none")
     """
     import matplotlib.pyplot as plt
 

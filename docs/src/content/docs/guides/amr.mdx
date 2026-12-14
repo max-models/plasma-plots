@@ -108,5 +108,33 @@ default; set *Default Number Of Levels* to 0 for all of them. `flat_level=`
 also writes a uniform grid at one level, for line plots and volume rendering.
 
 ```python
-plasma_plots.save_amr_vtk(run, "run.vth", flat_level=4)
+plasma_plots.save_amr_vtk(run, "run.vth", flat_level=4, leaves=True)
+```
+
+`leaves=True` also writes `run_leaves.vtu`, one flat quad per leaf: show it as
+*Wireframe* over a field to draw the mesh. (*AMR Blocks* draws the same grid
+too, but as boxes with a height, which frames badly in a small domain.)
+`open_in_paraview` writes the view script next to the files and opens it:
+the field as a colored surface (from the flat `.vti`), the leaves over it
+and a camera looking down `z`. With `screenshot=` it renders an image
+offscreen instead.
+
+```python
+plasma_plots.open_in_paraview("run.vth", field="phi")
+plasma_plots.open_in_paraview("run.vth", field="phi", screenshot="run.png")
+```
+
+## From arrays
+
+A code that holds its tree in memory (a Python binding, a test) needs no file:
+`amr_dump` builds the dump from the corners and levels of the leaves and one
+`(leaves, ny, nx)` block of points per field. `plot_amr` and `amr_to_grid` then
+take the dump and a field name and show it at the resolution of the points: each
+leaf block is cut into cells (`run.sub_cells("phi")`), each with the mean of its
+four corner points, not one value per leaf.
+
+```python
+run = plasma_plots.amr_dump(lower, upper, levels, {"phi": phi_points})
+plasma_plots.plot_amr(run, "phi", outline_color="none")
+image = plasma_plots.amr_to_grid(run, "phi")
 ```

@@ -204,7 +204,7 @@ from . import (
 )
 from .accessors import PlasmaAccessor
 from .amr import amr_cells, amr_to_grid, animate_amr, plot_amr
-from .amr_hdf5 import AMRDump, from_amr_hdf5, save_amr_vtk
+from .amr_hdf5 import AMRDump, amr_dump, from_amr_hdf5, save_amr_vtk, to_vtk_leaves
 from .arrays import repeat_periodic
 from .coils import from_boundary, from_coilset
 from .desc import from_desc
@@ -213,6 +213,7 @@ from .geometry import plot_domain
 from .gvec import from_gvec
 from .mpi import SkippedPlot, is_plotting_rank, mpi_rank
 from .openpmd import from_openpmd, openpmd_meshes
+from .paraview_view import open_in_paraview, paraview_script
 from .plotly_backend import get_backend, get_math, set_backend, set_math
 from .plotting import save_figure
 from .pyvista_plots import scene, scene_to_plotly
@@ -234,6 +235,7 @@ __all__ = [
     "from_gvec",
     "from_openpmd",
     "AMRDump",
+    "amr_dump",
     "from_amr_hdf5",
     "from_takeout",
     "get_backend",
@@ -243,10 +245,13 @@ __all__ = [
     "is_takeout",
     "mpi_rank",
     "openpmd_meshes",
+    "open_in_paraview",
+    "paraview_script",
     "plot_domain",
     "animate_quadtree",
     "plot_quadtree",
     "save_amr_vtk",
+    "to_vtk_leaves",
     "save_figure",
     "scene",
     "scene_to_plotly",
