@@ -81,6 +81,148 @@ class AMRDump:
         """``(nx, ny)`` cells of one leaf block."""
         return self.n_interior[0] - 1, self.n_interior[1] - 1
 
+    def sub_cells(self, name: str | None = None, *, scale: float = 1.0):
+        """The cells of every leaf block as leaves, with a field's value on each.
+
+        A leaf holds ``nx * ny`` points, so ``(nx - 1) * (ny - 1)`` cells; each cell takes the
+        mean of its four corner points. The cells are again plain boxes for
+        :func:`~plasma_plots.amr.plot_amr` and :func:`~plasma_plots.amr.amr_to_grid`, which
+        then show the field at the resolution of the points, not one value per leaf.
+
+        Parameters
+        ----------
+        name : str, optional
+            The field. Default: none, and only the cells are returned.
+        scale : float, optional
+            A factor for every coordinate, e.g. ``1e3`` for a dump in m drawn in mm. Default: 1.
+
+        Returns
+        -------
+        cells : ~plasma_plots.amr.AMRCells
+            The ``n_leaves * (nx - 1) * (ny - 1)`` cells, leaf by leaf, ``y`` rows first.
+        values : numpy.ndarray or None
+            ``(n_cells,)`` the field's cell means, or ``None`` without ``name``.
+
+        Raises
+        ------
+        KeyError
+            If the dump has no field ``name``.
+
+        Examples
+        --------
+        >>> cells, phi = run.sub_cells("phi", scale=1e3)
+        >>> plasma_plots.plot_amr(cells, phi, outline_color="none")
+        """
+        if name is not None and name not in self.fields:
+            raise KeyError(f"no field {name!r}; the dump has {sorted(self.fields)}")
+        nx, ny = self.n_interior
+        n_leaves = len(self.cells.levels)
+        step = self.cells.widths / np.array([nx - 1, ny - 1])
+        i, j = np.meshgrid(np.arange(nx - 1), np.arange(ny - 1))
+        offset = np.stack([i, j], axis=-1).reshape(1, -1, 2)  # (1, cells, 2)
+        lower = self.cells.lower[:, None, :] + step[:, None, :] * offset
+        lower = lower.reshape(-1, 2)
+        upper = lower + np.repeat(step, (nx - 1) * (ny - 1), axis=0)
+        cells = AMRCells(
+            lower=lower * scale,
+            upper=upper * scale,
+            levels=np.repeat(self.cells.levels, (nx - 1) * (ny - 1)),
+        )
+        if name is None:
+            return cells, None
+        points = np.asarray(self.fields[name], dtype=float).reshape(n_leaves, ny, nx)
+        means = 0.25 * (
+            points[:, :-1, :-1]
+            + points[:, 1:, :-1]
+            + points[:, :-1, 1:]
+            + points[:, 1:, 1:]
+        )
+        return cells, means.reshape(-1)
+
+
+def amr_dump(
+    lower,
+    upper,
+    levels,
+    fields: Mapping[str, np.ndarray],
+    *,
+    size: tuple[float, float] | None = None,
+    iteration: int | None = None,
+    time: float | None = None,
+) -> AMRDump:
+    """A dump from arrays, for a code that hands over its fields without writing a file.
+
+    Parameters
+    ----------
+    lower, upper : array
+        ``(n, 2)`` lower left and upper right corners of the leaves.
+    levels : array
+        ``(n,)`` refinement levels, 0 for the whole domain.
+    fields : mapping of str to array
+        ``(n, ny, nx)`` point values per leaf, ``y`` rows first (as :func:`from_amr_hdf5`
+        returns them).
+    size : tuple of float, optional
+        ``(size_x, size_y)`` of the domain. Default: the upper corner of the mesh, for a domain
+        starting at the origin.
+    iteration : int, optional
+        The step of the dump. Default: none.
+    time : float, optional
+        The time of the dump. Default: none.
+
+    Returns
+    -------
+    AMRDump
+        The leaves, the fields and the leaf indices at each leaf's level.
+
+    Raises
+    ------
+    ValueError
+        If the arrays disagree on the number of leaves, the fields on the points per leaf, or a
+        leaf does not sit on the grid of its level.
+
+    Examples
+    --------
+    >>> run = plasma_plots.amr_dump(lower, upper, levels, {"phi": phi_points})
+    >>> plasma_plots.plot_amr(run, "phi")
+    """
+    lower = np.asarray(lower, dtype=float).reshape(-1, 2)
+    upper = np.asarray(upper, dtype=float).reshape(-1, 2)
+    levels = np.asarray(levels, dtype=np.int64).ravel()
+    if not (len(lower) == len(upper) == len(levels)):
+        raise ValueError(
+            f"{len(lower)} lower corners, {len(upper)} upper corners and {len(levels)} levels"
+        )
+    blocks = {name: np.asarray(values, dtype=float) for name, values in fields.items()}
+    shapes = {values.shape for values in blocks.values()}
+    if len(shapes) > 1 or any(
+        values.ndim != 3 or values.shape[0] != len(levels) for values in blocks.values()
+    ):
+        raise ValueError(
+            f"every field needs the shape ({len(levels)}, ny, nx), got {sorted(shapes)}"
+        )
+    ny, nx = shapes.pop()[1:] if shapes else (2, 2)
+    if size is None:
+        size = (float(upper[:, 0].max()), float(upper[:, 1].max()))
+    width = np.stack([size[0] / 2.0**levels, size[1] / 2.0**levels], axis=1)
+    position = lower / width
+    indices = np.rint(position).astype(np.int64)
+    if not np.allclose(position, indices, atol=1e-6) or not np.allclose(
+        upper - lower, width, rtol=1e-6
+    ):
+        raise ValueError(
+            "a leaf does not match its level: its corner and size must be a multiple of "
+            "size / 2**level"
+        )
+    return AMRDump(
+        cells=AMRCells(lower=lower, upper=upper, levels=levels),
+        fields=blocks,
+        size=(float(size[0]), float(size[1])),
+        n_interior=(int(nx), int(ny)),
+        indices=indices,
+        iteration=iteration,
+        time=time,
+    )
+
 
 def _level_indices(coord: np.ndarray, level: int) -> np.ndarray:
     """Decode the leaf coordinates to the leaf index at its level.
@@ -236,9 +378,9 @@ def to_vtk_amr(dump: AMRDump):
     amr.Initialize([int(np.sum(dump.cells.levels == lv)) for lv in levels])
     amr.SetOrigin([0.0, 0.0, 0.0])
     for i, lv in enumerate(levels):
-        amr.SetSpacing(
-            i, [dump.size[0] / cells_x / 2**lv, dump.size[1] / cells_y / 2**lv, 1.0]
-        )
+        # z has one cell: as thick as a cell is wide, so the blocks stay flat in a domain of any size
+        dx = dump.size[0] / cells_x / 2**lv
+        amr.SetSpacing(i, [dx, dump.size[1] / cells_y / 2**lv, dx])
         if i:
             amr.SetRefinementRatio(i, 2 ** (lv - levels[i - 1]))
 
@@ -251,9 +393,8 @@ def to_vtk_amr(dump: AMRDump):
 
         image = vtk.vtkImageData()
         image.SetOrigin(*[float(x) for x in dump.cells.lower[k]], 0.0)
-        image.SetSpacing(
-            dump.size[0] / cells_x / 2**lv, dump.size[1] / cells_y / 2**lv, 1.0
-        )
+        dx = dump.size[0] / cells_x / 2**lv
+        image.SetSpacing(dx, dump.size[1] / cells_y / 2**lv, dx)
         image.SetDimensions(nx, ny, 1)
         for name, values in dump.fields.items():
             array = numpy_to_vtk(
@@ -307,7 +448,7 @@ def _flat_image(dump: AMRDump, level: int):
 
     image = vtk.vtkImageData()
     image.SetOrigin(0.0, 0.0, 0.0)
-    image.SetSpacing(dump.size[0] / ncx, dump.size[1] / ncy, 1.0)
+    image.SetSpacing(dump.size[0] / ncx, dump.size[1] / ncy, dump.size[0] / ncx)
     image.SetDimensions(ncx + 1, ncy + 1, 1)
     for name, values in flat.items():
         array = numpy_to_vtk(np.ascontiguousarray(values).ravel(), deep=True)
@@ -316,9 +457,68 @@ def _flat_image(dump: AMRDump, level: int):
     return image
 
 
+def to_vtk_leaves(dump: AMRDump):
+    """Build a flat ``vtkUnstructuredGrid`` of the leaves: one quad per leaf.
+
+    Parameters
+    ----------
+    dump : AMRDump
+        The dump.
+
+    Returns
+    -------
+    vtk.vtkUnstructuredGrid
+        The leaves at ``z = 0``, with their ``level`` and, per field, the mean over the leaf's
+        points as cell data.
+
+    Examples
+    --------
+    >>> grid = to_vtk_leaves(run)
+    """
+    import vtk
+    from vtk.util.numpy_support import numpy_to_vtk
+
+    lower, upper = dump.cells.lower, dump.cells.upper
+    count = len(lower)
+    corners = np.stack(
+        [
+            np.stack([lower[:, 0], lower[:, 1]], axis=1),
+            np.stack([upper[:, 0], lower[:, 1]], axis=1),
+            np.stack([upper[:, 0], upper[:, 1]], axis=1),
+            np.stack([lower[:, 0], upper[:, 1]], axis=1),
+        ],
+        axis=1,
+    )  # (n, 4, 2)
+    xyz = np.zeros((count * 4, 3))
+    xyz[:, :2] = corners.reshape(-1, 2)
+
+    points = vtk.vtkPoints()
+    points.SetData(numpy_to_vtk(xyz, deep=True))
+    quads = vtk.vtkCellArray()
+    for k in range(count):
+        quads.InsertNextCell(4, [4 * k, 4 * k + 1, 4 * k + 2, 4 * k + 3])
+    grid = vtk.vtkUnstructuredGrid()
+    grid.SetPoints(points)
+    grid.SetCells(vtk.VTK_QUAD, quads)
+
+    def add(name, values):
+        array = numpy_to_vtk(np.ascontiguousarray(values), deep=True)
+        array.SetName(name)
+        grid.GetCellData().AddArray(array)
+
+    add("level", np.asarray(dump.cells.levels, dtype=np.int32))
+    for name, values in dump.fields.items():
+        add(name, np.asarray(values, dtype=float).reshape(count, -1).mean(axis=1))
+    return grid
+
+
 @rank_zero
 def save_amr_vtk(
-    dump: AMRDump, path: str | Path, *, flat_level: int | None = None
+    dump: AMRDump,
+    path: str | Path,
+    *,
+    flat_level: int | None = None,
+    leaves: bool = False,
 ) -> list[str]:
     """Write a dump as a VTK AMR file (``.vth``) for ParaView.
 
@@ -335,16 +535,21 @@ def save_amr_vtk(
     flat_level : int, optional
         Also write ``<stem>_flat.vti``, a uniform grid at this level (nearest neighbour from
         the leaves, cell data), for line plots and volume rendering.
+    leaves : bool, optional
+        Also write ``<stem>_leaves.vtu``, one flat quad per leaf (with its level and each field's
+        mean), to draw the mesh over a field in ParaView as *Wireframe*. Unlike *AMR Blocks* it
+        is flat and frames well in a small domain. Default: ``False``.
 
     Returns
     -------
     list of str
-        The written files: the ``.vth`` and, with ``flat_level``, the ``.vti``.
+        The written files: the ``.vth``, with ``flat_level`` the ``.vti`` and with ``leaves`` the
+        ``.vtu``.
 
     Examples
     --------
-    >>> save_amr_vtk(run, "run.vth", flat_level=4)
-    ['run.vth', 'run_flat.vti']
+    >>> save_amr_vtk(run, "run.vth", flat_level=4, leaves=True)
+    ['run.vth', 'run_flat.vti', 'run_leaves.vtu']
     """
     import vtk
 
@@ -366,4 +571,12 @@ def save_amr_vtk(
         if not flat_writer.Write():
             raise RuntimeError(f"could not write {flat_path}")
         written.append(str(flat_path))
+    if leaves:
+        leaves_path = target.with_name(f"{target.stem}_leaves.vtu")
+        leaves_writer = vtk.vtkXMLUnstructuredGridWriter()
+        leaves_writer.SetFileName(str(leaves_path))
+        leaves_writer.SetInputData(to_vtk_leaves(dump))
+        if not leaves_writer.Write():
+            raise RuntimeError(f"could not write {leaves_path}")
+        written.append(str(leaves_path))
     return written

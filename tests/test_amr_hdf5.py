@@ -176,3 +176,121 @@ def test_save_amr_vtk_round_trips_through_vtk(tmp_path):
     assert image.GetDimensions() == (CELLS * 2**2 + 1, CELLS * 2**2 + 1, 1)
     phi_flat = np.array(image.GetCellData().GetArray("phi"))
     assert not np.isnan(phi_flat).any()
+
+
+def _dump_from_arrays():
+    """The test tree handed over as arrays, with no file."""
+    from plasma_plots import amr_dump
+
+    level, index, _ = _leaves()
+    phi, rho = _fields(level, index)
+    width = SIZE / 2.0**level
+    lower = index * width[:, None]
+    upper = lower + width[:, None]
+    fields = {"phi": phi.reshape(-1, N, N), "rho": rho.reshape(-1, N, N)}
+    return amr_dump(lower, upper, level, fields), level, index, fields
+
+
+def test_amr_dump_from_arrays_matches_the_reader(tmp_path):
+    run, level, index, fields = _dump_from_arrays()
+    _, _, coord = _leaves()
+    path = _write(
+        tmp_path / "phi.h5", {"phi": fields["phi"]}, level, coord, names=["phi"]
+    )
+    read = from_amr_hdf5(path)
+
+    assert run.size == (SIZE, SIZE) and run.n_interior == (N, N)
+    assert run.indices.tolist() == read.indices.tolist() == index.tolist()
+    assert np.allclose(run.cells.lower, read.cells.lower)
+    assert np.allclose(run.cells.upper, read.cells.upper)
+    assert np.array_equal(run.fields["phi"], read.fields["phi"])
+
+
+def test_amr_dump_rejects_what_does_not_fit():
+    from plasma_plots import amr_dump
+
+    run, level, _, fields = _dump_from_arrays()
+    lower, upper = run.cells.lower, run.cells.upper
+    with pytest.raises(ValueError, match="levels"):
+        amr_dump(lower, upper, level[:-1], fields)
+    with pytest.raises(ValueError, match="shape"):
+        amr_dump(lower, upper, level, {"phi": fields["phi"][:-1]})
+    with pytest.raises(ValueError, match="does not match its level"):
+        amr_dump(lower + 0.01, upper + 0.01, level, fields)
+
+
+def test_sub_cells_cut_every_leaf_into_its_cells():
+    run, *_ = _dump_from_arrays()
+    cells, phi = run.sub_cells("phi", scale=10.0)
+
+    assert len(cells) == 7 * CELLS * CELLS and phi.shape == (len(cells),)
+    assert np.isclose(cells.widths[0, 0], 10.0 * 0.5 / CELLS)  # a level-1 leaf's cell
+    assert np.isclose(cells.widths[-1, 0], 10.0 * 0.25 / CELLS)  # a level-2 leaf's cell
+    # phi = x + 2y is linear: the mean of the four corners is its value at the cell centre
+    centres = cells.centers / 10.0
+    assert np.allclose(phi, centres[:, 0] + 2 * centres[:, 1])
+    assert run.sub_cells()[1] is None
+    with pytest.raises(KeyError, match="no field"):
+        run.sub_cells("missing")
+
+
+def test_plot_amr_and_amr_to_grid_take_a_dump_and_a_field():
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import plasma_plots
+
+    run, *_ = _dump_from_arrays()
+    result = plasma_plots.plot_amr(run, "phi", outline_color="none")
+    assert result.ax.collections or result.ax.images  # the field was drawn
+    mesh_only = plasma_plots.plot_amr(run)  # no field: the leaves by level
+    assert mesh_only.ax is not None
+
+    grid = plasma_plots.amr_to_grid(run, "phi")
+    assert grid.name == "phi" and grid.dims == ("y", "x")
+    x, y = np.meshgrid(grid.x.values, grid.y.values)
+    assert not np.isnan(grid.values).any()  # the leaves cover the domain
+    # piecewise constant: within half a coarse cell's diagonal of the linear field x + 2y
+    assert np.allclose(grid.values, x + 2 * y, atol=0.1)
+
+
+def test_vtk_blocks_are_as_thick_as_a_cell_is_wide():
+    vtk = pytest.importorskip("vtk")
+    from plasma_plots.amr_hdf5 import to_vtk_amr
+
+    run, *_ = _dump_from_arrays()
+    run = AMRDump(**{**run.__dict__, "size": (1e-3, 1e-3)})  # a 1 mm domain
+    amr = to_vtk_amr(run)
+    for i in range(amr.GetNumberOfLevels()):
+        spacing = [0.0, 0.0, 0.0]
+        amr.GetSpacing(i, spacing)
+        assert np.isclose(
+            spacing[2], spacing[0]
+        )  # not 1 m: the camera frames the domain
+    assert isinstance(amr, vtk.vtkOverlappingAMR)
+
+
+def test_save_amr_vtk_writes_the_leaves(tmp_path):
+    vtk = pytest.importorskip("vtk")
+    from vtk.util.numpy_support import vtk_to_numpy
+
+    run, *_ = _dump_from_arrays()
+    files = save_amr_vtk(run, tmp_path / "run.vth", flat_level=2, leaves=True)
+    assert [f.rsplit("/", 1)[1] for f in files] == [
+        "run.vth",
+        "run_flat.vti",
+        "run_leaves.vtu",
+    ]
+    reader = vtk.vtkXMLUnstructuredGridReader()
+    reader.SetFileName(files[2])
+    reader.Update()
+    grid = reader.GetOutput()
+    assert grid.GetNumberOfCells() == 7
+    assert grid.GetBounds() == (0.0, 1.0, 0.0, 1.0, 0.0, 0.0)  # flat
+    levels = vtk_to_numpy(grid.GetCellData().GetArray("level"))
+    assert levels.tolist() == [1, 1, 1, 2, 2, 2, 2]
+    phi = vtk_to_numpy(grid.GetCellData().GetArray("phi"))
+    assert np.allclose(phi, run.fields["phi"].reshape(7, -1).mean(axis=1))
+
+    without = save_amr_vtk(run, tmp_path / "other.vth", flat_level=2)
+    assert len(without) == 2
