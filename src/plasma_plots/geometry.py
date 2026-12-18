@@ -1843,6 +1843,11 @@ def _domain_parts(obj, grid):
     return obj, grid
 
 
+def _has_names(shape) -> bool:
+    """Whether the objects have names of their own, not ``_named``'s ``"geometry"``."""
+    return isinstance(shape, (dict, list, tuple)) or hasattr(shape, "named_objects")
+
+
 def _named(shape) -> dict:
     """The named objects of a collection, a dict or a list of shapes, or ``{"geometry": shape}``."""
     if isinstance(shape, dict):
@@ -2258,6 +2263,7 @@ def plot_shape_3d(
     clip=None,
     points=None,
     vectors=None,
+    point_size: float = 8,
 ):
     """Draw a 3-D shape, a collection or a domain as surfaces in a PyVista scene.
 
@@ -2311,6 +2317,8 @@ def plot_shape_3d(
     vectors : array or dict of str to array, optional
         An arrow at each point, in the layout of ``points``; the longest is 5 % of the view.
         Default: none.
+    point_size : float or dict of str to float, optional
+        The size of the points in pixels, one for all or by label. Default: 8.
 
     Returns
     -------
@@ -2345,6 +2353,7 @@ def plot_shape_3d(
     ndim = getattr(shape, "ndim", None) or next(iter(objects.values())).ndim
     if ndim != 3:
         raise ValueError(f"plot_shape_3d draws 3-D shapes; this one is {ndim}-D")
+    labels = labels and _has_names(shape)
     if color_by not in (None, "name", "voltage"):
         raise ValueError(f"color_by is 'name', 'voltage' or None; got {color_by!r}")
     if color_by == "voltage" and not getattr(shape, "conductors", None):
@@ -2397,6 +2406,7 @@ def plot_shape_3d(
                 _host(mesh.centres)[::stride],
                 _host(mesh.normals)[::stride],
                 mag=0.05 * span,
+                color="tab:red",
             )
     if surfaces:
         pyvista_surfaces(
@@ -2422,6 +2432,7 @@ def plot_shape_3d(
             points,
             vectors=vectors,
             vector_scale=0.05 * span,
+            size=point_size,
             legend=labels,
             plotter=plotter,
         )
@@ -2878,7 +2889,8 @@ def plot_crossings(
     point_size : float, optional
         The size of the crossings: pixels in 3-D, points in 2-D. Default: 8 and 4.
     normal_length : float, optional
-        The length of the normal arrows. Default: half the smallest grid spacing.
+        The length of the normal arrows. Default: half the smallest grid spacing, at most
+        5 % of the extent of the crossings.
 
     Returns
     -------
@@ -2902,7 +2914,11 @@ def plot_crossings(
     selection = {k: v for k, v in zip(AXES, (x, y, z)) if v is not None}
     if len(selection) > 1 or (selection and ndim != 3):
         raise ValueError("select at most one grid plane, and only of a 3-D grid")
-    length = 0.5 * float(spacing.min()) if normal_length is None else normal_length
+    if normal_length is None:
+        finite_points = points[:, np.all(np.isfinite(points), axis=0)]
+        extent = np.ptp(finite_points, axis=1).max() if finite_points.size else 0.0
+        normal_length = min(0.5 * float(spacing.min()), 0.05 * float(extent) or np.inf)
+    length = normal_length
     finite = np.all(np.isfinite(normal_vectors), axis=0)
     inside = solid() if nodes else np.empty((ndim, 0))
     if ndim == 3 and not selection:

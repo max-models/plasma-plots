@@ -292,6 +292,34 @@ def test_points_grid_and_normals_overlay_the_surfaces(pv):
         plotter.close()
 
 
+def test_one_shape_has_no_legend_and_plain_normals(pv):
+    plotter = plot_shape_3d(Sphere((0.0, 0.0, 0.0), 0.5), resolution=12, normals=True)
+    try:
+        assert plotter.legend is None  # one shape: nothing to tell apart
+        assert not plotter.scalar_bars  # the arrows are one color, not by magnitude
+    finally:
+        plotter.close()
+
+
+def test_nan_points_are_dropped_and_sized(pv):
+    points = np.array([[0.0, 0.1, np.nan], [0.0, 0.2, 0.0], [0.0, 0.3, 0.0]])
+    plotter = plot_shape_3d(
+        Sphere((0.0, 0.0, 0.0), 0.5),
+        resolution=12,
+        points={"hits": points},
+        point_size=5,
+        show_bounds=False,
+    )
+    try:
+        cloud = plotter.meshes[-1]
+        assert cloud.n_points == 2 and np.isfinite(cloud.points).all()
+        assert np.isfinite(plotter.bounds).all()
+        actor = list(plotter.actors.values())[-1]
+        assert actor.prop.point_size == 5
+    finally:
+        plotter.close()
+
+
 def test_plot_shape_3d_needs_3d(pv):
     with pytest.raises(ValueError, match="3-D shapes"):
         plot_shape_3d(Circle((0.5, 0.5), 0.25))
@@ -414,6 +442,9 @@ def test_crossings_of_a_3d_grid(pv):
     plotter = plot_crossings(edges, normals=True, nodes=True, resolution=12)
     try:
         assert "normals" in plotter.actors
+        arrows = plotter.actors["normals"].mapper.dataset
+        # 5 % of the extent 1.1, not half the spacing
+        assert np.ptp(arrows.points, axis=0).max() < 1.1 + 2 * 0.06
         assert len(plotter.meshes) >= 3
     finally:
         plotter.close()
