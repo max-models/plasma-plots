@@ -7,7 +7,7 @@ GitHub Pages at https://max-models.github.io/plasma-plots on every push to
 
 The setup shared by the max-models sites (palette, header, base path, API
 reference, link check) comes from
-[@max-models/starlight-theme](https://github.com/max-models/starlight-theme);
+[@max-models/maxpages](https://github.com/max-models/maxpages);
 `astro.config.mjs` holds only what is particular to plasma-plots (the sidebar,
 NumPy docstrings and the griffe extension, the llms.txt files), and
 `src/styles/custom.css` the few rules of its own. Update the theme by changing

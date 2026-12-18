@@ -1,9 +1,9 @@
 // @ts-check
-// The shared max-models setup (@max-models/starlight-theme): base path, palette, header, math, the
+// The shared max-models setup (@max-models/maxpages): base path, palette, header, math, the
 // API reference and the link check. What is particular to plasma-plots is below: NumPy docstrings,
 // the griffe extension and more inventories for the API reference, the llms.txt files, and the
 // accessor pages (scripts/accessor_pages.py), whose CSS is in src/styles/custom.css.
-import { defineDocs, pydocsSidebarGroup } from '@max-models/starlight-theme';
+import { defineDocs, pydocsSidebarGroup } from '@max-models/maxpages';
 import starlightLlmsTxt from 'starlight-llms-txt';
 
 export default defineDocs({
