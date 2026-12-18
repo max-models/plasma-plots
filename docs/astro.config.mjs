@@ -40,6 +40,7 @@ export default defineDocs({
 				{ label: 'Interactive plots (Plotly)', slug: 'guides/plotly' },
 				{ label: 'LaTeX figures (TikZ)', slug: 'guides/latex' },
 				{ label: '3-D views', slug: 'guides/3d-views' },
+				{ label: 'Geometry views', slug: 'guides/geometry' },
 				{ label: 'Time series & comparisons', slug: 'guides/timeseries' },
 				{ label: 'Diagnostics', slug: 'guides/analysis' },
 				{ label: 'Spectral analysis', slug: 'guides/spectral' },
