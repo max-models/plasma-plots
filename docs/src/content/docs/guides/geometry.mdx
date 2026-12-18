@@ -1,0 +1,98 @@
+---
+title: Geometry views
+description: Shapes, sections, grids, domain decompositions and grid crossings of simgeometry and mpiarray, drawn with Matplotlib and PyVista.
+---
+
+`plasma_plots.geometry` draws the geometry of a simulation: the shapes, domains and cut edges
+of [simgeometry](https://github.com/max-models/simgeometry) and the grids and domain
+decompositions of [mpiarray](https://github.com/max-models/mpiarray). simgeometry and mpiarray
+only compute the geometry; plasma-plots reads what they return (`outlines()`, `slice()`,
+`to_mesh()`, `get_grid_points()`, `subdomain_boxes()`, the `points` and `normals` of cut edges)
+and imports neither. Install them next to plasma-plots:
+
+```bash
+uv pip install plasma-plots[pyvista] simgeometry[mesh,clip] mpiarray
+```
+
+2-D views are Matplotlib axes and return them; 3-D views are PyVista scenes and return the
+`pyvista.Plotter`, not shown yet: call `.show()`, or pass it to `scene_to_plotly` for a web
+figure. `show(obj)` picks the view from the object.
+
+## Shapes and slices
+
+`plot_shape` fills 2-D shapes from their outlines, one color and legend entry per object of a
+collection. An inverted shape is the region with the shape cut out, and a shape without an
+outline (a `FunctionObject2D`) a sampled mask. A 3-D shape is sliced at one of `x=`, `y=` or
+`z=`.
+
+```python
+from plasma_plots.geometry import plot_shape, show
+from simgeometry import Circle, GeometryCollection, Rectangle, Sphere
+
+electrodes = GeometryCollection(
+    {
+        "anode": Rectangle((0.5, 0.1), (1.0, 0.2)),
+        "probe": Circle((0.5, 0.6), 0.1),
+    }
+)
+plot_shape(electrodes)
+
+shell = Sphere((0, 0, 0), 1) - Sphere((0, 0, 0), 0.4)
+plot_shape(shell, z=0.2)  # the slice z = 0.2: a ring
+```
+
+A `SimulationDomain` is drawn as its objects inside its outline; `grid=True` adds its grid
+lines, and `nodes=True` marks the nodes inside the objects.
+
+```python
+plot_shape(domain, grid=True, nodes=True)
+```
+
+## Surfaces in 3-D
+
+`plot_shape_3d` triangulates every object (`to_mesh`) and draws it with `pyvista_surfaces`.
+`clip=(origin, normal)` keeps one half, `clip=True` adds an interactive clipping plane,
+`color_by="voltage"` colors the conductors of a collection by their voltage at time `t`, and
+`points=` overlays point sets such as samples or crossings.
+
+```python
+from plasma_plots.geometry import plot_section_3d, plot_shape_3d
+
+plot_shape_3d(shell, clip=((0, 0, 0), (0, 1, 0))).show()
+plot_shape_3d(domain, color_by="voltage", t=1e-6).show()
+
+# the source, the cutting plane and the outline of a section
+section = shell.slice(origin=(0, 0, 0.2), normal=(0, 1, 1))
+plot_section_3d(section).show()
+```
+
+## Grids and decompositions
+
+`plot_grid` draws a grid's lines (Matplotlib in 2-D, PyVista in 3-D). `plot_decomposition`
+draws one rectangle or box per MPI rank of a `DomainDecomposition`; with `preview` it shows
+the split of a parallel run on one process.
+
+```python
+from mpiarray.domain_decomposition import DomainDecomposition
+from plasma_plots.geometry import plot_decomposition
+
+preview = DomainDecomposition.preview(8, ndim=3)
+plot_decomposition(
+    preview, (0, 0, 0), (2, 1, 1), (17, 9, 9), shape=Sphere((1, 0.5, 0.5), 0.3)
+).show()
+```
+
+## Grid crossings
+
+`plot_crossings` draws where the grid edges cross the geometry, from simgeometry's
+`cut_edges` (every hit) or `bracketed_edge_geometry` (the solver's fast path): the crossings in
+black, `normals=True` their outward normals in red and `nodes=True` the grid nodes inside in
+blue. `x=`, `y=` or `z=` selects one grid plane of a 3-D grid.
+
+```python
+from plasma_plots.geometry import plot_crossings
+
+edges = shell.cut_edges(grid)
+plot_crossings(edges, normals=True, nodes=True).show()
+plot_crossings(edges, z=0.0)
+```

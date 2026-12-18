@@ -1783,6 +1783,18 @@ def _per_set(value, labels, name, collection: bool) -> list:
 
 
 @rank_zero
+def _finite_points(cloud):
+    """The cloud without its non-finite points (a NaN point blanks the whole scene)."""
+    keep = np.all(np.isfinite(cloud.points), axis=1)
+    if keep.all():
+        return cloud
+    pv = _pv()
+    kept = pv.PolyData(np.asarray(cloud.points)[keep])
+    for name in cloud.point_data:
+        kept.point_data[name] = np.asarray(cloud.point_data[name])[keep]
+    return kept
+
+
 def pyvista_points(
     points,
     *,
@@ -1814,7 +1826,8 @@ def pyvista_points(
         One set of points is an ``(n, 3)`` array, or ``(3, n)`` component-major as simgeometry
         stores points: the last axis holds the coordinates when its length is 3 (or 2), else
         the first axis does, so a ``(3, 3)`` array is three points as rows. ``(n, 2)`` points
-        lie in the ``z = 0`` plane. A dict's keys are the labels. Empty sets are skipped.
+        lie in the ``z = 0`` plane. A dict's keys are the labels. Empty sets are skipped, and
+        points with a NaN or infinite coordinate are dropped.
     labels : sequence of str, optional
         One label per set, for the legend. Default: the dict's keys, else none.
     colors : color, sequence of colors, or dict of str to color, optional
@@ -1966,6 +1979,7 @@ def pyvista_points(
     for label, cloud, color, point_size, alpha in zip(
         labels, clouds, colors, sizes, opacities
     ):
+        cloud = _finite_points(cloud)
         if not cloud.n_points:
             continue
         options = dict(

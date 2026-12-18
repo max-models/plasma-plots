@@ -56,9 +56,9 @@ jobs:
       # Editable, with its `plasma-plots` console script on the PATH (tests/test_cli.py runs it).
       # plotly for backend="plotly" and the command's .html output; without it those tests skip.
       - name: Install plasma-plots with dev dependencies
-        # Not the geometry extra: simgeometry 0.2 needs cunumpy 0.7.2 or newer, struphy (dev)
-        # allows at most 0.7.0; the domain tests draw stand-ins for simgeometry's shapes and
-        # skip the ones that need it.
+        # Not simgeometry: it needs cunumpy 0.7.2 or newer, struphy (dev) allows at most 0.7.0;
+        # the domain tests draw stand-ins for its shapes, and the geometry job below runs the
+        # views of the real simgeometry and mpiarray objects.
         run: pip install -e ".[dev,profiling,pyvista,desc,plotly,netcdf]"
 
       # Runs that do not target main replace the max-models dependencies with their devel
@@ -83,6 +83,33 @@ jobs:
 
       - name: Run tests
         run: xvfb-run -a pytest -v
+
+  # The views of simgeometry and mpiarray objects (tests/test_geometry_views.py), drawn from
+  # the real objects, in an environment without struphy. Their devel branches: the views read
+  # what simgeometry and mpiarray return on devel, so runs that target main skip this job.
+  geometry:
+    if: (github.base_ref || github.ref_name) != 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install plasma-plots with simgeometry and mpiarray
+        run: |
+          uv venv
+          uv pip install -e ".[pyvista]" pytest \
+            "simgeometry[mesh,clip] @ git+https://github.com/max-models/simgeometry@devel" \
+            "mpiarray @ git+https://github.com/max-models/mpiarray@devel"
+
+      - name: Install headless rendering dependencies
+        run: sudo apt-get update -y && sudo apt-get install -y xvfb libgl1 libglx-mesa0 libosmesa6
+
+      - name: Run the geometry tests
+        run: xvfb-run -a uv run --no-sync pytest -v tests/test_geometry_views.py tests/test_domain_plots.py
 
   # PyPI rejects direct references (`name @ git+...`): the wheel's metadata must have none.
   no-direct-references:
