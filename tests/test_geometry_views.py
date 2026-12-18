@@ -99,6 +99,60 @@ def test_an_inverted_shape_is_the_region_with_a_hole():
     assert np.isclose(areas[1], 2.0)  # the frame, counter-clockwise
 
 
+def test_an_inverted_circle_renders_as_a_hole():
+    fig, ax = plt.subplots()
+    plot_shape(
+        Circle((1.0, 0.5), 0.3, inverted=True),
+        ax=ax,
+        bounds=((0, 0), (2, 1)),
+        colors="red",
+        opacity=1.0,
+    )
+    ax.set_xlim(0.0, 2.0)
+    ax.set_ylim(0.0, 1.0)
+    fig.canvas.draw()
+    image = np.asarray(fig.canvas.buffer_rgba())
+
+    def pixel(point):
+        x, y = ax.transData.transform(point)
+        return image[int(image.shape[0] - y), int(x), :3].tolist()
+
+    assert pixel((1.0, 0.5)) == [255, 255, 255]
+    assert pixel((0.1, 0.1)) == pixel((1.9, 0.9)) == [255, 0, 0]
+
+
+def test_drawn_over_given_axes_their_labels_stay():
+    fig, ax = plt.subplots()
+    ax.set_xlabel("x (m)")
+    plot_shape(domain_2d([Circle((1.0, 0.5), 0.2)]), ax=ax, grid=False, labels=False)
+    assert ax.get_xlabel() == "x (m)" and ax.get_aspect() == "auto"
+    assert ax.get_legend() is None
+
+
+def test_an_inverted_function_object_is_sampled_over_the_domain():
+    hole = FunctionObject2D(
+        lambda c: (c[0] - 1.0) ** 2 + (c[1] - 0.5) ** 2 <= 0.09,
+        lower_bound=(0.7, 0.2),
+        upper_bound=(1.3, 0.8),
+        inverted=True,
+    )
+    ax = plot_shape(domain_2d([hole]), resolution=41)
+    (mesh,) = [c for c in ax.collections if hasattr(c, "get_array")]
+    coordinates = mesh.get_coordinates()
+    assert np.isclose(coordinates[..., 0].min(), 0.0, atol=0.05)
+    assert np.isclose(coordinates[..., 0].max(), 2.0, atol=0.05)
+    values = mesh.get_array()
+    assert 0 < values.count() < values.size  # the hole is masked
+
+
+def test_a_1d_domain_is_its_bounds():
+    domain = SimulationDomain(
+        ndim=1, lower_bound=(0.0,), upper_bound=(2.0,), num_gridpoints=(5,)
+    )
+    ax = plot_shape(domain)
+    assert [line.get_xdata()[0] for line in ax.lines] == [0.0, 2.0]
+
+
 def test_a_shape_without_outline_is_a_sampled_mask():
     disc = FunctionObject2D(
         lambda p: (p[0] - 0.5) ** 2 + (p[1] - 0.5) ** 2 < 0.04,

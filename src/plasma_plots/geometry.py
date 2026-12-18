@@ -1834,6 +1834,8 @@ def _host(array):
 def _domain_parts(obj, grid):
     """``(shape, grid)`` of a ``SimulationDomain`` (its collection and, for ``grid=True``,
     its grid), else ``obj`` and ``grid`` as given."""
+    if grid is False:
+        grid = None
     if hasattr(obj, "geometry") and hasattr(obj, "grid") and hasattr(obj, "ndim"):
         return obj.geometry, (obj.grid if grid is True else grid)
     if grid is True:
@@ -2000,13 +2002,14 @@ def plot_shape(
     x, y, z : float, optional
         Slice a 3-D shape at this coordinate; exactly one of them for a 3-D shape.
     ax : matplotlib.axes.Axes, optional
-        The axes to draw into. Default: a new figure.
+        The axes to draw into, e.g. over a field: their labels, title and aspect are kept.
+        Default: a new figure, with equal aspect and the axes labelled.
     bounds : (lower, upper), optional
         The region drawn: the frame of inverted shapes and the sampled masks. Default: the
         shape's bounds (a domain's or a collection's), else the objects' extent.
     grid : grid or bool, optional
         Draw these grid lines (an mpiarray ``Grid``, or anything with ``get_grid_points()``);
-        ``True`` for a ``SimulationDomain``'s own grid. Default: none.
+        ``True`` for a ``SimulationDomain``'s own grid. Default: none (also ``False``).
     nodes : bool, optional
         Mark the grid nodes, colored by whether they lie inside the geometry. Default: ``False``.
     normals : bool, optional
@@ -2086,6 +2089,7 @@ def plot_shape(
         if grid_axes is not None:
             grid_axes.pop(axis)
         objects = {key: obj.slice(**selection) for key, obj in objects.items()}
+    fresh = ax is None
     ax = ax if ax is not None else plt.subplots()[1]
     color_list = _object_colors(
         list(objects), colors, dict(getattr(shape, "styles", None) or {})
@@ -2104,7 +2108,8 @@ def plot_shape(
                 ax.axvline(value, color="gray", linewidth=0.4, alpha=0.5)
         if labels and named:
             ax.legend()
-        ax.set_xlabel(names[0])
+        if fresh:
+            ax.set_xlabel(names[0])
         return ax
     handles = [
         _fill(
@@ -2161,11 +2166,12 @@ def plot_shape(
     if labels and named and handles:
         ax.legend(handles=handles)
     ax.autoscale_view()
-    ax.set_aspect("equal")
-    ax.set_xlabel(names[0])
-    ax.set_ylabel(names[1])
-    if selection:
-        ax.set_title(", ".join(f"{k} = {v:g}" for k, v in selection.items()))
+    if fresh:
+        ax.set_aspect("equal")
+        ax.set_xlabel(names[0])
+        ax.set_ylabel(names[1])
+        if selection:
+            ax.set_title(", ".join(f"{k} = {v:g}" for k, v in selection.items()))
     return ax
 
 
@@ -2947,7 +2953,10 @@ def plot_crossings(
         tolerance = 1e-7 * float(spacing[axis])
         keep = np.isclose(points[axis], value, atol=tolerance, rtol=0)
         keep_nodes = np.isclose(inside[axis], value, atol=tolerance, rtol=0)
+    fresh = ax is None
     ax = ax if ax is not None else plt.subplots()[1]
+    if fresh and selection:
+        ax.set_title(", ".join(f"{k} = {v:g}" for k, v in selection.items()))
     if surface and ndim >= 2:
         plot_shape(
             objects,
