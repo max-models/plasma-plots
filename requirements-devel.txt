@@ -6,5 +6,5 @@
 # geometry job of the tests installs it with mpiarray, without struphy.
 maxplotlibx @ git+https://github.com/max-models/maxplotlib@devel
 scope-profiler @ git+https://github.com/max-models/scope-profiler@devel
-takeout @ git+https://github.com/max-models/takeout@devel
+plasma-data @ git+https://github.com/max-models/plasma-data@devel
 tikzfigure @ git+https://github.com/max-models/tikzfigure@devel

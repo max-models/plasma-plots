@@ -5578,13 +5578,13 @@ class DatasetPlots:
 
         return plot_cross_spectrum(self._dataset, omega_max=omega_max)
 
-    def _takeout(self, names=()) -> xr.Dataset:
-        """This Dataset, with takeout's markers in plasma-plots' layout when they apply."""
-        from .takeout import is_takeout, markers, takeout_kind
+    def _plasma_data(self, names=()) -> xr.Dataset:
+        """This Dataset, with plasma-data's markers in plasma-plots' layout when they apply."""
+        from .plasma_data import is_plasma_data, markers, plasma_data_kind
 
-        if not is_takeout(self._dataset):
+        if not is_plasma_data(self._dataset):
             return self._dataset
-        layout = takeout_kind(self._dataset)
+        layout = plasma_data_kind(self._dataset)
         if layout == "output" and "sample" not in self._dataset.dims:
             return self._dataset
         if layout not in ("output", "beam-markers"):
@@ -5631,7 +5631,7 @@ class DatasetPlots:
         from .plotting import plot_marker_trajectories
 
         return plot_marker_trajectories(
-            self._takeout(), ax=ax, max_markers=max_markers, show_paths=show_paths
+            self._plasma_data(), ax=ax, max_markers=max_markers, show_paths=show_paths
         )
 
     @with_backend
@@ -5685,7 +5685,7 @@ class DatasetPlots:
         from .plotting import plot_marker_scatter
 
         return plot_marker_scatter(
-            self._takeout((x, y, color)),
+            self._plasma_data((x, y, color)),
             x=x,
             y=y,
             color=color,
@@ -5805,7 +5805,7 @@ class DatasetPlots:
         from .plotting import animate_markers
 
         return animate_markers(
-            self._takeout((x, y, color)),
+            self._plasma_data((x, y, color)),
             x=x,
             y=y,
             color=color,
@@ -6589,7 +6589,7 @@ class DatasetPlots:
         from .phase_space import plot_phase_space
 
         return plot_phase_space(
-            self._takeout((x, v, species, color, weight)),
+            self._plasma_data((x, v, species, color, weight)),
             x=x,
             v=v,
             kind=kind,
@@ -6667,7 +6667,7 @@ class DatasetPlots:
         logy: bool = True,
         **selection,
     ):
-        """Plot the density profile of each species of a takeout run.
+        """Plot the density profile of each species of a plasma-data run.
 
         The other spatial dimensions are averaged, or selected with ``**selection`` (e.g.
         ``y=0``), so a 2-D run gives the profile along ``x`` averaged over ``y``.
@@ -6694,14 +6694,14 @@ class DatasetPlots:
 
         See Also
         --------
-        plasma_plots.takeout.plot_density : The function behind this method.
+        plasma_plots.plasma_data.plot_density : The function behind this method.
         DatasetPlots.overview : Density, fields and scalars in one figure.
 
         Examples
         --------
         >>> run.plasma.plot.density(x="x")
         """
-        from .takeout import plot_density
+        from .plasma_data import plot_density
 
         return plot_density(
             self._dataset,
@@ -6721,7 +6721,7 @@ class DatasetPlots:
         t=-1,
         **selection,
     ):
-        """Plot every 2-D field of a takeout run at one time, one panel each.
+        """Plot every 2-D field of a plasma-data run at one time, one panel each.
 
         Parameters
         ----------
@@ -6739,19 +6739,19 @@ class DatasetPlots:
 
         See Also
         --------
-        plasma_plots.takeout.plot_fields : The function behind this method.
+        plasma_plots.plasma_data.plot_fields : The function behind this method.
         DatasetPlots.overview : Density, fields and scalars in one figure.
 
         Examples
         --------
         >>> run.plasma.plot.fields(x="x", y="y", t=-1)
         """
-        from .takeout import plot_fields
+        from .plasma_data import plot_fields
 
         return plot_fields(self._dataset, x=x, y=y, t=t, **selection)
 
     def scalars(self):
-        """Plot every scalar and time-only variable of a takeout run.
+        """Plot every scalar and time-only variable of a plasma-data run.
 
         Returns
         -------
@@ -6760,14 +6760,14 @@ class DatasetPlots:
 
         See Also
         --------
-        plasma_plots.takeout.plot_scalars : The function behind this method.
+        plasma_plots.plasma_data.plot_scalars : The function behind this method.
         DatasetPlots.overview : Density, fields and scalars in one figure.
 
         Examples
         --------
         >>> run.plasma.plot.scalars()
         """
-        from .takeout import plot_scalars
+        from .plasma_data import plot_scalars
 
         return plot_scalars(self._dataset)
 
@@ -6780,7 +6780,7 @@ class DatasetPlots:
         at=None,
         **selection,
     ):
-        """A takeout run at a glance: density profiles, fields and scalar series.
+        """A plasma-data run at a glance: density profiles, fields and scalar series.
 
         Parameters
         ----------
@@ -6800,14 +6800,14 @@ class DatasetPlots:
 
         See Also
         --------
-        plasma_plots.takeout.plot_overview : The function behind this method.
+        plasma_plots.plasma_data.plot_overview : The function behind this method.
         DatasetPlots.density, DatasetPlots.fields, DatasetPlots.scalars : The parts.
 
         Examples
         --------
         >>> run.plasma.plot.overview()
         """
-        from .takeout import plot_overview
+        from .plasma_data import plot_overview
 
         return plot_overview(self._dataset, x=x, y=y, t=t, at=at, **selection)
 
@@ -7068,7 +7068,7 @@ class DatasetData:
         snapshot: int | float | None = None,
         species: str | None = None,
     ) -> xr.Dataset:
-        """Return takeout's marker samples in plasma-plots' marker layout.
+        """Return plasma-data's marker samples in plasma-plots' marker layout.
 
         The output layout's ``sample_x``, ``sample_vx``, ``sample_weight`` and ``sample_id``
         on ``(t, species, sample)`` become ``x``, ``vx``, ``weighting`` and ``id`` on
@@ -7092,11 +7092,11 @@ class DatasetData:
         Raises
         ------
         ValueError
-            If the Dataset has no takeout marker samples or beam markers.
+            If the Dataset has no plasma-data marker samples or beam markers.
 
         See Also
         --------
-        plasma_plots.takeout.markers : The function behind this method.
+        plasma_plots.plasma_data.markers : The function behind this method.
         DatasetPlots.phase_space : The phase-space plot of these markers.
 
         Examples
@@ -7105,7 +7105,7 @@ class DatasetData:
         ...     x="x", v="vx", species="species", t=-1
         ... )
         """
-        from .takeout import markers
+        from .plasma_data import markers
 
         return markers(self._dataset, snapshot=snapshot, species=species)
 
@@ -7287,12 +7287,12 @@ class PlasmaDatasetAccessor:
 
     def __init__(self, dataset: xr.Dataset):
         from .gvec import from_gvec, is_gvec
-        from .takeout import from_takeout, is_takeout
+        from .plasma_data import from_plasma_data, is_plasma_data
 
         if is_gvec(dataset):
             self._dataset = from_gvec(dataset)
-        elif is_takeout(dataset):
-            self._dataset = from_takeout(dataset)
+        elif is_plasma_data(dataset):
+            self._dataset = from_plasma_data(dataset)
         else:
             self._dataset = dataset
 
