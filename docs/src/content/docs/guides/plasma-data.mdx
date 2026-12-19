@@ -1,28 +1,28 @@
 ---
-title: takeout output
+title: plasma-data output
 description: One run in the shared max-models output format, plotted without a conversion step.
 ---
 
-[takeout](https://max-models.github.io/takeout/) is the output format shared by the
+[plasma-data](https://max-models.github.io/plasma-data/) is the output format shared by the
 max-models codes: one `xarray.Dataset` for a run's moments, fields and marker samples
 (`max-models-output-1.0`), one for gridded external fields (`max-models-field-map-1.0`)
-and one for beam markers (`max-models-beam-markers-2.0`). takeout keeps the formats
+and one for beam markers (`max-models-beam-markers-2.0`). plasma-data keeps the formats
 free of plotting; plasma-plots recognises them from their `Conventions` attribute.
 
 ## Opening a run
 
-`plasma_plots.from_takeout` takes a Dataset, a netCDF path, or a `takeout.FieldMap`:
+`plasma_plots.from_plasma_data` takes a Dataset, a netCDF path, or a `plasma_data.FieldMap`:
 
 ```python
 import plasma_plots
 
-run = plasma_plots.from_takeout("run.nc")
+run = plasma_plots.from_plasma_data("run.nc")
 ```
 
 It attaches the physical coordinates `X`, `Y` and `Z` over the spatial dimensions and
 labels the known variables and coordinates (`density` is `$n$`, `potential` is
 `$\phi$`). The `Conventions` attribute also tells the dataset accessor, so
-`takeout.read(path).plasma...` works without the explicit call. Calling it twice
+`plasma_data.read(path).plasma...` works without the explicit call. Calling it twice
 changes nothing.
 
 `frame="cartesian"` uses the dimensions themselves; for `frame="cylindrical"` (`x`
@@ -50,7 +50,7 @@ run.plasma.plot.overview()  # all of the above in one figure
 
 `density` averages the other spatial dimensions, or selects them with keywords
 (`y=0`); `fields` takes `x=`, `y=` and `t=` like `slice`. The functions behind them
-(`plasma_plots.takeout.plot_density`, `.plot_fields`, `.plot_scalars`,
+(`plasma_plots.plasma_data.plot_density`, `.plot_fields`, `.plot_scalars`,
 `.plot_overview`) take a `backend=` option for Plotly or TikZ.
 
 ## Markers
@@ -77,17 +77,17 @@ Beam markers (`position`/`velocity` on `component`) are split the same way.
 ## Field maps
 
 A field map is a Dataset with `b_field_*` and/or `e_field_*` on an ordered subset of
-`x`, `y`, `z`, in T or V/m. `from_takeout` accepts the map's Dataset or the
-`takeout.FieldMap` object, and the usual plots work:
+`x`, `y`, `z`, in T or V/m. `from_plasma_data` accepts the map's Dataset or the
+`plasma_data.FieldMap` object, and the usual plots work:
 
 ```python
-field_map = plasma_plots.from_takeout("magnets.nc")
+field_map = plasma_plots.from_plasma_data("magnets.nc")
 field_map.b_field_z.plasma.plot.slice(x="x", y="y")
 field_map.b_field_z.isel(y=0).plasma.plot.lineout(x="x")
 ```
 
 ## Versions
 
-`from_takeout` reads the layouts' major versions it knows (output 1, field map 1, beam
+`from_plasma_data` reads the layouts' major versions it knows (output 1, field map 1, beam
 markers 2). A newer major version raises `ValueError` instead of a best-effort read;
-a different `Conventions` attribute is not a takeout dataset, and `is_takeout` says so.
+a different `Conventions` attribute is not a plasma-data dataset, and `is_plasma_data` says so.

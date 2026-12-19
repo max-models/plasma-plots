@@ -50,7 +50,7 @@ at https://max-models.github.io/plasma-plots.
   `plasma_plots.from_boundary(boundary)` evaluates a ConStellaration `SurfaceRZFourier` over
   `rho=[1]`, `theta`, `zeta` (attrs `minor_radius`, `major_radius`);
   `coils.plasma.plot.coils_3d(color_by=, surface=)` draws them.
-- **takeout.** `plasma_plots.from_takeout(ds_or_path)` reads the max-models output format, field
+- **plasma-data.** `plasma_plots.from_plasma_data(ds_or_path)` reads the max-models output format, field
   maps and beam markers (recognised by `Conventions`; `.plasma` does it too); a run has
   `run.plasma.plot.overview()` (and `.density()`, `.fields()`, `.scalars()`), and
   `run.plasma.data.markers()` brings marker samples into the marker layout.
@@ -185,7 +185,7 @@ MODULES = [
     "gvec",
     "desc",
     "coils",
-    "takeout",
+    "plasma_data",
     "pyvista_plots",
 ]
 THEORY = ["kinetic", "waves", "parameters", "orbits", "exact", "numerics", "special"]

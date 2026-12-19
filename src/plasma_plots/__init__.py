@@ -110,12 +110,12 @@ What is where
   reads the particles as a marker Dataset (``x``, ``px``, ``vx``, ``weighting``, ``species``,
   in SI units, over ``marker`` and ``t``) for ``phase_space`` and ``scatter``;
   ``plasma_plots.openpmd_meshes(path, iteration=-1)`` the mesh records on their grids.
-* takeout's layouts (the max-models output format, field maps and beam markers):
-  ``plasma_plots.from_takeout("run.nc")`` attaches the physical coordinates, units and labels
+* plasma-data's layouts (the max-models output format, field maps and beam markers):
+  ``plasma_plots.from_plasma_data("run.nc")`` attaches the physical coordinates, units and labels
   (``.plasma`` does it too); ``run.plasma.plot.overview()``, ``.density()``, ``.fields()`` and
   ``.scalars()`` draw a whole run, ``run.plasma.data.markers()`` its marker samples in the
   layout of ``phase_space`` and ``trajectories``, and a ``FieldMap`` is read through
-  ``from_takeout(field_map)`` (see the "takeout output" guide).
+  ``from_plasma_data(field_map)`` (see the "plasma-data output" guide).
 * Stellarator coils (CoilStellaration, DESC): ``plasma_plots.from_coilset(coilset)`` expands a
   coilset into every coil over ``(coil, s)`` with ``current``, ``length`` and ``curvature``;
   ``plasma_plots.from_boundary(boundary)`` evaluates a ConStellaration boundary (with its
@@ -214,11 +214,11 @@ from .gvec import from_gvec
 from .mpi import SkippedPlot, is_plotting_rank, mpi_rank
 from .openpmd import from_openpmd, openpmd_meshes
 from .paraview_view import open_in_paraview, paraview_script
+from .plasma_data import from_plasma_data, is_plasma_data
 from .plotly_backend import get_backend, get_math, set_backend, set_math
 from .plotting import save_figure
 from .pyvista_plots import scene, scene_to_plotly
 from .styles import get_style, set_style, style
-from .takeout import from_takeout, is_takeout
 from .trees import animate_quadtree, plot_quadtree
 
 __all__ = [
@@ -237,12 +237,12 @@ __all__ = [
     "AMRDump",
     "amr_dump",
     "from_amr_hdf5",
-    "from_takeout",
+    "from_plasma_data",
     "get_backend",
     "get_math",
     "get_style",
     "is_plotting_rank",
-    "is_takeout",
+    "is_plasma_data",
     "mpi_rank",
     "openpmd_meshes",
     "open_in_paraview",
