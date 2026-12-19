@@ -61,13 +61,10 @@ def shell():
 
 
 def domain_2d(objects=None):
-    return SimulationDomain(
-        ndim=2,
-        lower_bound=(0.0, 0.0),
-        upper_bound=(2.0, 1.0),
-        num_gridpoints=(9, 5),
-        objects=objects,
+    grid = Grid(
+        ndim=2, lower_bound=(0.0, 0.0), upper_bound=(2.0, 1.0), num_gridpoints=(9, 5)
     )
+    return SimulationDomain(grid, objects=objects)
 
 
 # --- plot_shape -------------------------------------------------------------------------------
@@ -147,7 +144,7 @@ def test_an_inverted_function_object_is_sampled_over_the_domain():
 
 def test_a_1d_domain_is_its_bounds():
     domain = SimulationDomain(
-        ndim=1, lower_bound=(0.0,), upper_bound=(2.0,), num_gridpoints=(5,)
+        Grid(ndim=1, lower_bound=(0.0,), upper_bound=(2.0,), num_gridpoints=(5,))
     )
     ax = plot_shape(domain)
     assert [line.get_xdata()[0] for line in ax.lines] == [0.0, 2.0]

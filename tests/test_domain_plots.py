@@ -402,6 +402,7 @@ def test_a_simgeometry_domain_in_3d():
     pytest.importorskip("skimage")
     # an installed simgeometry may not fit the installed cunumpy (struphy pins it)
     operations = pytest.importorskip("simgeometry.operations")
+    from mpiarray.grid import Grid
     from simgeometry.collection import GeometryCollection
     from simgeometry.objects import Cuboid, Sphere
     from simgeometry.simulation_domain import SimulationDomain
@@ -426,9 +427,13 @@ def test_a_simgeometry_domain_in_3d():
         "plate (-20 V)",
         "ball",
     ]
-    domain = SimulationDomain(
-        3, (0, -0.025, -0.025), (0.05, 0.025, 0.025), (10, 10, 10), objects=[plate]
+    grid = Grid(
+        ndim=3,
+        lower_bound=(0, -0.025, -0.025),
+        upper_bound=(0.05, 0.025, 0.025),
+        num_gridpoints=(10, 10, 10),
     )
+    domain = SimulationDomain(grid, objects=[plate])
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         result = plot_domain(domain, x=0.03, grid=True, dimensions="extents")
