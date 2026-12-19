@@ -1,11 +1,11 @@
-"""Read takeout's layouts into plasma-plots' conventions.
+"""Read plasma-data's layouts into plasma-plots' conventions.
 
-`takeout <https://github.com/max-models/takeout>`_ is the shared output format of the
+`plasma-data <https://github.com/max-models/plasma-data>`_ is the shared output format of the
 max-models codes: one ``xarray.Dataset`` layout for model output (``max-models-output-1.0``),
 one for gridded external fields (``max-models-field-map-1.0``) and one for the markers one beam
-code hands to the next (``max-models-beam-markers-2.0``). takeout keeps the formats free of
+code hands to the next (``max-models-beam-markers-2.0``). plasma-data keeps the formats free of
 plotting; this module recognises them from their ``Conventions`` attribute and attaches what
-the plots need, without importing takeout (a path is opened with xarray):
+the plots need, without importing plasma-data (a path is opened with xarray):
 
 * the physical coordinates ``X``, ``Y``, ``Z`` over the spatial dimensions, from ``frame``
   (``"cartesian"``: the dimensions themselves; ``"cylindrical"``: ``X = y`` the radius,
@@ -21,13 +21,15 @@ the plots need, without importing takeout (a path is opened with xarray):
 Examples
 --------
 >>> import plasma_plots
->>> run = plasma_plots.from_takeout("run.nc")
+>>> run = plasma_plots.from_plasma_data("run.nc")
 >>> run.plasma.plot.density(x="x", over="t")
 >>> run.potential.isel(t=-1).plasma.plot.slice(x="x", y="y", coords="physical")
 >>> run.plasma.data.markers().plasma.plot.phase_space(
 ...     x="x", v="vx", species="species", t=-1
 ... )
->>> field_map = plasma_plots.from_takeout(takeout.FieldMap.read("magnets.nc"))
+>>> field_map = plasma_plots.from_plasma_data(
+...     plasma_data.FieldMap.read("magnets.nc")
+... )
 >>> field_map.b_field_z.plasma.plot.slice(x="x", y="y")
 """
 
@@ -54,7 +56,7 @@ _MOMENT = re.compile(r"moment_([xyz]{2,})")
 _ELECTRIC = re.compile(r"e_field_([xyz])")
 _MAGNETIC = re.compile(r"b_field_([xyz])")
 
-#: ``(long_name, label)`` of the takeout variables and coordinates.
+#: ``(long_name, label)`` of the plasma-data variables and coordinates.
 _LABELS = {
     "density": ("number density", r"$n$"),
     "potential": ("electric potential", r"$\phi$"),
@@ -89,8 +91,8 @@ def _parsed(conventions: str) -> tuple[str, int] | None:
     return prefix, int(major)
 
 
-def is_takeout(data: xr.Dataset) -> bool:
-    """Whether ``data`` is a Dataset in one of takeout's layouts.
+def is_plasma_data(data: xr.Dataset) -> bool:
+    """Whether ``data`` is a Dataset in one of plasma-data's layouts.
 
     Parameters
     ----------
@@ -105,7 +107,7 @@ def is_takeout(data: xr.Dataset) -> bool:
 
     Examples
     --------
-    >>> plasma_plots.is_takeout(run)
+    >>> plasma_plots.is_plasma_data(run)
     True
     """
     if not isinstance(data, xr.Dataset):
@@ -114,8 +116,8 @@ def is_takeout(data: xr.Dataset) -> bool:
     return isinstance(conventions, str) and _parsed(conventions) is not None
 
 
-def takeout_kind(data: xr.Dataset) -> str:
-    """Return the takeout layout of ``data``: ``"output"``, ``"field-map"`` or ``"beam-markers"``.
+def plasma_data_kind(data: xr.Dataset) -> str:
+    """Return the plasma-data layout of ``data``: ``"output"``, ``"field-map"`` or ``"beam-markers"``.
 
     Parameters
     ----------
@@ -130,7 +132,7 @@ def takeout_kind(data: xr.Dataset) -> str:
     Raises
     ------
     ValueError
-        If ``data`` is not in one of takeout's layouts.
+        If ``data`` is not in one of plasma-data's layouts.
     """
     conventions = (
         data.attrs.get("Conventions") if isinstance(data, xr.Dataset) else None
@@ -138,7 +140,7 @@ def takeout_kind(data: xr.Dataset) -> str:
     parsed = _parsed(conventions) if isinstance(conventions, str) else None
     if parsed is None:
         raise ValueError(
-            "not a takeout dataset: expected the Conventions attribute of the output, "
+            "not a plasma-data dataset: expected the Conventions attribute of the output, "
             f"field-map or beam-markers layout ({', '.join(CONVENTIONS)})"
         )
     return parsed[0].removeprefix("max-models-")
@@ -147,7 +149,7 @@ def takeout_kind(data: xr.Dataset) -> str:
 def _check_version(data: xr.Dataset) -> None:
     """Raise ``ValueError`` if the layout's major version is not one this module reads."""
     conventions = data.attrs["Conventions"]
-    prefix, major = _parsed(conventions)  # is_takeout checked this
+    prefix, major = _parsed(conventions)  # is_plasma_data checked this
     supported = CONVENTIONS[prefix]
     if major not in supported:
         majors = ", ".join(str(value) for value in supported)
@@ -222,7 +224,7 @@ def _physical(data: xr.Dataset) -> dict[str, xr.DataArray]:
 
 
 def _label_variable(name: str) -> tuple[str, str] | None:
-    """The ``(long_name, label)`` of a takeout variable, or ``None``."""
+    """The ``(long_name, label)`` of a plasma-data variable, or ``None``."""
     if name in _LABELS:
         return _LABELS[name]
     match = _SAMPLE.fullmatch(name)
@@ -277,7 +279,7 @@ def _add_frame_labels(data: xr.Dataset) -> xr.Dataset:
 
 
 def _decorate(data: xr.Dataset) -> xr.Dataset:
-    """Attach the physical coordinates, labels and frame labels to a takeout dataset."""
+    """Attach the physical coordinates, labels and frame labels to a plasma-data dataset."""
     coordinates = _physical(data)
     if coordinates:
         data = data.assign_coords(coordinates)
@@ -286,14 +288,14 @@ def _decorate(data: xr.Dataset) -> xr.Dataset:
     return data
 
 
-def from_takeout(source) -> xr.Dataset:
-    """Read a takeout layout and attach the coordinates, labels and frames plots use.
+def from_plasma_data(source) -> xr.Dataset:
+    """Read a plasma-data layout and attach the coordinates, labels and frames plots use.
 
     Parameters
     ----------
-    source : xarray.Dataset, str, pathlib.Path or takeout.FieldMap
+    source : xarray.Dataset, str, pathlib.Path or plasma_data.FieldMap
         The dataset, a path ``xarray.open_dataset`` reads, or an object with the map's
-        ``dataset`` attribute (takeout's ``FieldMap``). The layout is recognised from its
+        ``dataset`` attribute (plasma-data's ``FieldMap``). The layout is recognised from its
         ``Conventions`` attribute.
 
     Returns
@@ -301,12 +303,12 @@ def from_takeout(source) -> xr.Dataset:
     xarray.Dataset
         The dataset, in memory, with ``X``, ``Y`` and ``Z`` over its spatial dimensions and
         ``label``/``long_name`` on the known variables and coordinates. Calling
-        :func:`from_takeout` again changes nothing.
+        :func:`from_plasma_data` again changes nothing.
 
     Raises
     ------
     ValueError
-        If the source is not in one of takeout's layouts, or its major version is newer than
+        If the source is not in one of plasma-data's layouts, or its major version is newer than
         this plasma-plots reads.
 
     See Also
@@ -316,10 +318,10 @@ def from_takeout(source) -> xr.Dataset:
 
     Examples
     --------
-    >>> run = plasma_plots.from_takeout("run.nc")
+    >>> run = plasma_plots.from_plasma_data("run.nc")
     >>> run.potential.isel(t=-1).plasma.plot.slice(x="x", y="y", coords="physical")
-    >>> plasma_plots.from_takeout(run) is run or run.equals(
-    ...     plasma_plots.from_takeout(run)
+    >>> plasma_plots.from_plasma_data(run) is run or run.equals(
+    ...     plasma_plots.from_plasma_data(run)
     ... )
     True
     """
@@ -332,11 +334,11 @@ def from_takeout(source) -> xr.Dataset:
         data = source.dataset
     else:
         raise TypeError(
-            "from_takeout takes an xarray.Dataset, a path or an object with a dataset"
+            "from_plasma_data takes an xarray.Dataset, a path or an object with a dataset"
         )
-    if not is_takeout(data):
+    if not is_plasma_data(data):
         raise ValueError(
-            "not a takeout dataset: expected the Conventions attribute of the output, "
+            "not a plasma-data dataset: expected the Conventions attribute of the output, "
             f"field-map or beam-markers layout ({', '.join(CONVENTIONS)})"
         )
     _check_version(data)
@@ -368,7 +370,7 @@ def _samples(
     """Convert the output layout's ``sample_*`` variables to markers."""
     names = [str(name) for name in data.data_vars if str(name).startswith("sample_")]
     if not names:
-        raise ValueError("this takeout dataset has no sample_* variables")
+        raise ValueError("this plasma-data dataset has no sample_* variables")
     data = data[names]
     if species is not None:
         if "species" not in data.coords:
@@ -442,7 +444,7 @@ def markers(
     snapshot: int | float | None = None,
     species: str | None = None,
 ) -> xr.Dataset:
-    """Convert takeout's markers to plasma-plots' marker layout.
+    """Convert plasma-data's markers to plasma-plots' marker layout.
 
     The marker samples of the output layout (``sample_x``, ``sample_vx``, ``sample_weight``
     on ``(t, species, sample)``) become ``x``, ``vx``, ``weighting`` on ``(t, marker)``, with
@@ -452,7 +454,7 @@ def markers(
     Parameters
     ----------
     data : xarray.Dataset
-        A takeout output or beam-marker Dataset.
+        A plasma-data output or beam-marker Dataset.
     snapshot : int or float, optional
         Select one record of ``t`` at the conversion (an integer is a position, ``-1`` the
         last; a float the nearest value). Default: keep every record.
@@ -471,20 +473,22 @@ def markers(
 
     See Also
     --------
-    plasma_plots.from_takeout : The dataset reader.
+    plasma_plots.from_plasma_data : The dataset reader.
     plasma_plots.phase_space.plot_phase_space : The phase-space plot of these markers.
 
     Examples
     --------
-    >>> markers = plasma_plots.from_takeout(run).plasma.data.markers(snapshot=-1)
+    >>> markers = plasma_plots.from_plasma_data(run).plasma.data.markers(
+    ...     snapshot=-1
+    ... )
     >>> markers.plasma.plot.phase_space(x="x", v="vx", species="species", t=-1)
     """
-    layout = takeout_kind(data)
+    layout = plasma_data_kind(data)
     if layout == "beam-markers":
         return _beam_markers(data)
     if "sample" not in data.dims:
         raise ValueError(
-            "this takeout dataset has no marker samples ('sample' is missing)"
+            "this plasma-data dataset has no marker samples ('sample' is missing)"
         )
     return _samples(data, snapshot=snapshot, species=species)
 
@@ -600,7 +604,7 @@ def plot_density(
     backend=None,
     **selection,
 ):
-    """Plot one density-profile panel per species, over the time of a takeout run.
+    """Plot one density-profile panel per species, over the time of a plasma-data run.
 
     The other spatial dimensions are averaged (or selected with ``**selection``), so a 2-D
     run gives the profile along ``x`` averaged over ``y``.
@@ -608,7 +612,7 @@ def plot_density(
     Parameters
     ----------
     data : xarray.Dataset
-        A takeout output layout.
+        A plasma-data output layout.
     x : str, optional
         The dimension along the profile. Default: the first spatial one.
     over : str, optional
@@ -635,7 +639,7 @@ def plot_density(
 
     Examples
     --------
-    >>> plasma_plots.from_takeout(run).plasma.plot.density(x="x")
+    >>> plasma_plots.from_plasma_data(run).plasma.plot.density(x="x")
     """
     from .figures import figure
 
@@ -666,12 +670,12 @@ def plot_fields(
     backend=None,
     **selection,
 ):
-    """Plot every 2-D field of a takeout run at one time, one panel each.
+    """Plot every 2-D field of a plasma-data run at one time, one panel each.
 
     Parameters
     ----------
     data : xarray.Dataset
-        A takeout output layout.
+        A plasma-data output layout.
     x, y : str, optional
         The dimensions to draw. Default: the first two spatial ones.
     t : int or float, optional
@@ -688,7 +692,7 @@ def plot_fields(
 
     Examples
     --------
-    >>> plasma_plots.from_takeout(run).plasma.plot.fields(x="x", y="y", t=-1)
+    >>> plasma_plots.from_plasma_data(run).plasma.plot.fields(x="x", y="y", t=-1)
     """
     from .figures import figure
 
@@ -707,12 +711,12 @@ def plot_fields(
 
 
 def plot_scalars(data: xr.Dataset, *, backend=None):
-    """Plot every scalar and time-only variable of a takeout run as a time series.
+    """Plot every scalar and time-only variable of a plasma-data run as a time series.
 
     Parameters
     ----------
     data : xarray.Dataset
-        A takeout output layout.
+        A plasma-data output layout.
     backend : {"matplotlib", "plotly", "tikz"}, optional
         The backend of :func:`plasma_plots.figure`.
 
@@ -723,7 +727,7 @@ def plot_scalars(data: xr.Dataset, *, backend=None):
 
     Examples
     --------
-    >>> plasma_plots.from_takeout(run).plasma.plot.scalars()
+    >>> plasma_plots.from_plasma_data(run).plasma.plot.scalars()
     """
     from .figures import figure
 
@@ -758,7 +762,7 @@ def plot_overview(
     Parameters
     ----------
     data : xarray.Dataset
-        A takeout output layout.
+        A plasma-data output layout.
     x, y : str, optional
         The profile and slice dimensions. Default: the first two spatial ones.
     t : int or float, optional
@@ -777,7 +781,7 @@ def plot_overview(
 
     Examples
     --------
-    >>> plasma_plots.from_takeout(run).plasma.plot.overview()
+    >>> plasma_plots.from_plasma_data(run).plasma.plot.overview()
     """
     from .figures import figure
 

@@ -47,7 +47,7 @@ LOGICAL_DIMS = (
     ("rho", "theta_B", "zeta_B"),
     ("rho", "theta_P", "zeta"),
 )
-#: takeout's Cartesian output dimensions, used when none of :data:`LOGICAL_DIMS` matches.
+#: plasma-data's Cartesian output dimensions, used when none of :data:`LOGICAL_DIMS` matches.
 CARTESIAN_DIMS = ("x", "y", "z")
 
 
@@ -56,7 +56,7 @@ def logical_dims(data: xr.DataArray | xr.Dataset) -> tuple[str, str, str]:
 
     One of :data:`LOGICAL_DIMS`: the one with the most of its names among the dimensions of
     ``data`` (then among its coordinates, for a slice that selected some away), Struphy's
-    ``("eta1", "eta2", "eta3")`` when none match. A takeout output's Cartesian ``x``, ``y``,
+    ``("eta1", "eta2", "eta3")`` when none match. A plasma-data output's Cartesian ``x``, ``y``,
     ``z`` are used when no logical name is there.
 
     Parameters
