@@ -1,4 +1,4 @@
-"""takeout's layouts: the output format, field maps and beam markers as plasma-plots products."""
+"""plasma-data's layouts: the output format, field maps and beam markers as plasma-plots products."""
 
 import matplotlib
 
@@ -8,12 +8,12 @@ import pytest  # noqa: E402
 import xarray as xr  # noqa: E402
 
 import plasma_plots  # noqa: E402
-from plasma_plots.takeout import (  # noqa: E402
+from plasma_plots.plasma_data import (  # noqa: E402
     CONVENTIONS,
-    from_takeout,
-    is_takeout,
+    from_plasma_data,
+    is_plasma_data,
     markers,
-    takeout_kind,
+    plasma_data_kind,
 )
 
 OUTPUT = "max-models-output-1.0"
@@ -150,13 +150,13 @@ def _field_map(ndim=2):
     )
 
 
-def test_is_takeout_and_kind():
-    assert is_takeout(_run())
-    assert not is_takeout(xr.Dataset())
-    assert not is_takeout(_run().potential)
-    assert takeout_kind(_run()) == "output"
-    assert takeout_kind(_field_map()) == "field-map"
-    assert takeout_kind(_beam()) == "beam-markers"
+def test_is_plasma_data_and_kind():
+    assert is_plasma_data(_run())
+    assert not is_plasma_data(xr.Dataset())
+    assert not is_plasma_data(_run().potential)
+    assert plasma_data_kind(_run()) == "output"
+    assert plasma_data_kind(_field_map()) == "field-map"
+    assert plasma_data_kind(_beam()) == "beam-markers"
     assert set(CONVENTIONS) == {
         "max-models-output",
         "max-models-field-map",
@@ -164,22 +164,22 @@ def test_is_takeout_and_kind():
     }
 
 
-def test_not_takeout_raises():
-    with pytest.raises(ValueError, match="not a takeout dataset"):
-        from_takeout(xr.Dataset({"a": ("x", [1.0])}))
+def test_not_plasma_data_raises():
+    with pytest.raises(ValueError, match="not a plasma-data dataset"):
+        from_plasma_data(xr.Dataset({"a": ("x", [1.0])}))
     with pytest.raises(TypeError):
-        from_takeout(1)
+        from_plasma_data(1)
 
 
 def test_newer_major_version():
     data = _run()
     data.attrs["Conventions"] = "max-models-output-2.0"
     with pytest.raises(ValueError, match="major 1"):
-        from_takeout(data)
+        from_plasma_data(data)
 
 
 def test_cartesian_labels_and_physical_slice():
-    run = from_takeout(_run())
+    run = from_plasma_data(_run())
     assert plasma_plots.arrays.logical_dims(run) == ("x", "y", "z")
     assert {"X", "Y", "Z"} <= set(run.coords)
     assert run["X"].dims == ("x", "y")
@@ -193,12 +193,12 @@ def test_cartesian_labels_and_physical_slice():
 
 
 def test_idempotent():
-    run = from_takeout(_run())
-    assert from_takeout(run).identical(run)
+    run = from_plasma_data(_run())
+    assert from_plasma_data(run).identical(run)
 
 
 def test_cylindrical_plane():
-    run = from_takeout(_run(frame="cylindrical"))
+    run = from_plasma_data(_run(frame="cylindrical"))
     assert np.allclose(
         run["X"].values, np.broadcast_to(run["y"].values, run["X"].shape)
     )
@@ -214,14 +214,14 @@ def test_cylindrical_plane():
 
 
 def test_frame_axes_labels():
-    run = from_takeout(_run(frame_axes="x=z y=-s z=r"))
+    run = from_plasma_data(_run(frame_axes="x=z y=-s z=r"))
     assert run["x"].attrs["label"] == "$z$"
     assert run["y"].attrs["label"] == "$-s$"
     assert run["z"].attrs["label"] == "$r$"
 
 
 def test_run_plots():
-    run = from_takeout(_run())
+    run = from_plasma_data(_run())
     for figure in (
         run.plasma.plot.density(),
         run.plasma.plot.fields(),
@@ -232,7 +232,7 @@ def test_run_plots():
 
 
 def test_density_without_species():
-    run = from_takeout(_run(species=("electrons",)).squeeze("species", drop=True))
+    run = from_plasma_data(_run(species=("electrons",)).squeeze("species", drop=True))
     figure = run.plasma.plot.density()
     assert len(figure.axes) == 1
 
@@ -296,19 +296,19 @@ def test_beam_markers_without_velocity():
 
 
 def test_field_map():
-    run = from_takeout(_field_map())
+    run = from_plasma_data(_field_map())
     assert run.b_field_z.attrs["units"] == "T"
     assert run.b_field_z.plasma.plot.slice(x="x", y="y").ax is not None
-    line = from_takeout(_field_map(ndim=1))
+    line = from_plasma_data(_field_map(ndim=1))
     assert line.b_field_z.plasma.plot.lineout(x="x").ax is not None
     wrapper = type("Map", (), {"dataset": _field_map()})()
-    assert from_takeout(wrapper).identical(run)
+    assert from_plasma_data(wrapper).identical(run)
 
 
-def test_takeout_write_and_read(tmp_path):
-    takeout = pytest.importorskip("takeout")
+def test_plasma_data_write_and_read(tmp_path):
+    plasma_data = pytest.importorskip("plasma_data")
     path = tmp_path / "run.nc"
-    takeout.write(_run(), path)
-    run = from_takeout(path)
-    assert takeout.validate(run) == []
+    plasma_data.write(_run(), path)
+    run = from_plasma_data(path)
+    assert plasma_data.validate(run) == []
     assert run.plasma.plot.density()
