@@ -402,9 +402,9 @@ def test_a_simgeometry_domain_in_3d():
     pytest.importorskip("skimage")
     # an installed simgeometry may not fit the installed cunumpy (struphy pins it)
     operations = pytest.importorskip("simgeometry.operations")
+    from mpiarray.grid import Grid
     from simgeometry.collection import GeometryCollection
     from simgeometry.objects import Cuboid, Sphere
-    from mpiarray.grid import Grid
     from simgeometry.simulation_domain import SimulationDomain
 
     if not hasattr(operations.Section, "outlines"):
