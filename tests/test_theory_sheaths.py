@@ -417,3 +417,361 @@ def test_mean_free_path():
         sh.mean_free_path(1e-19)
     with pytest.raises(ValueError):
         sh.mean_free_path(1e-19, density=1e20, pressure=1.0)
+
+
+def test_jaffe_limit_values_and_limits():
+    """Lau, Li and Chernin (2023) quote 1.0995 and 31.14 J_CL; zero speed is Child-Langmuir."""
+    v, d = 100.0, 1e-3
+    j1 = sh.child_langmuir(v, d)
+    for eps, ratio in ((1e-3, 1.0995), (2.0, 31.14)):
+        v0 = math.sqrt(2 * E * eps * v / ME)
+        assert sh.jaffe_limit(v, d, v0) / j1 == pytest.approx(ratio, rel=2e-4)
+    assert sh.jaffe_limit(v, d, 0.0) == pytest.approx(j1, rel=1e-12)
+    # never below the zero-field current of child_langmuir
+    v0 = math.sqrt(2 * E * 0.1 * v / ME)
+    assert sh.jaffe_limit(v, d, v0) > sh.child_langmuir(v, d, initial_velocity=v0)
+
+
+def test_child_langmuir_emitter_strip_and_disc():
+    v, d = 100.0, 1e-3
+    j1 = sh.child_langmuir(v, d)
+    assert sh.child_langmuir_emitter(v, d, width=d) / j1 == pytest.approx(
+        1 + 1 / math.pi
+    )
+    assert sh.child_langmuir_emitter(v, d, radius=d) / j1 == pytest.approx(1.25)
+    # tends to the 1D law for a wide emitter
+    assert sh.child_langmuir_emitter(v, d, width=1e3 * d) == pytest.approx(j1, rel=1e-3)
+    widths = np.array([0.25, 1.0, 4.0]) * d
+    assert np.all(np.diff(sh.child_langmuir_emitter(v, d, width=widths)) < 0)
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"width": 1e-3, "radius": 1e-3}])
+def test_child_langmuir_emitter_needs_one_shape(kwargs):
+    with pytest.raises(ValueError, match="exactly one"):
+        sh.child_langmuir_emitter(100.0, 1e-3, **kwargs)
+
+
+# ---------------------------------------------------------------------------------------------
+# Kinetic source sheath (Schiesko, Wünderlich and Montellano, J. Appl. Phys. 127, 033302, 2020)
+# ---------------------------------------------------------------------------------------------
+#: The plasma of the paper's Figs. 1, 3 and 5: T_e = 1 eV, 0.8 eV protons, 1.9e17 m^-3.
+N_SOURCE = 1.9e17
+
+
+def _critical_limits(emitted_mass):
+    """δ_c and δ_max of an emitted species at 0.5 eV with δ = n_s / n_pi (Fig. 5)."""
+    delta = 0.8 if emitted_mass == ME else 3.0
+    result = sh.kinetic_sheath(
+        1.0,
+        N_SOURCE,
+        0.8,
+        emitted_density=delta * N_SOURCE,
+        emitted_temperature=0.5,
+        emitted_mass=emitted_mass,
+    )
+    assert result.regime == "critical"
+    critical = delta * math.exp(
+        -(result.wall_potential - result.minimum_potential) / 0.5
+    )
+    largest = critical * math.exp(
+        (result.source_potential - result.minimum_potential) / 0.5
+    )
+    return result, critical, largest
+
+
+def _charge_conditions(result):
+    """ρ(φ₀), ∫ρ dφ over the source sheath and from φ₀ to φ_m, over n e T_e."""
+    norm = N_SOURCE * 1.0
+    rho_zero = result._charge_primitive(np.array([0.0, 1e-7]))
+    return (
+        np.diff(rho_zero)[0] / 1e-7 / N_SOURCE,
+        (result._charge_primitive(result.source_potential) - rho_zero[0]) / norm,
+        (rho_zero[0] - result._charge_primitive(result.minimum_potential)) / norm,
+    )
+
+
+@pytest.mark.parametrize("delta", [0.0, 0.2, 0.4, 0.6, 0.75])
+def test_kinetic_sheath_floats_at_stangeby(delta):
+    # Fig. 3: with secondary emission the kinetic wall potential lies on Stangeby's fluid one
+    result = sh.kinetic_sheath(
+        1.0, N_SOURCE, 0.8, secondary_yield=delta, secondary_temperature=0.5
+    )
+    assert result.regime == "sub-critical"
+    stangeby = sh.floating_potential(1.0, secondary_emission=delta, ion_temperature=0.8)
+    assert result.wall_potential == pytest.approx(stangeby, abs=0.01)
+    assert result.secondary_flux == pytest.approx(delta * result.electron_flux)
+
+
+def test_kinetic_sheath_three_hydrogen_ions():
+    # Fig. 4: 40/40/20 % H+, H2+, H3+ floats at -2.75 V, close to Stangeby with 1.8 amu
+    result = sh.kinetic_sheath(
+        1.0, N_SOURCE * np.array([0.4, 0.4, 0.2]), 0.8, [1.0, 2.0, 3.0]
+    )
+    assert result.wall_potential == pytest.approx(-2.75, abs=0.05)
+    stangeby = sh.floating_potential(1.0, mass_number=1.8, ion_temperature=0.8)
+    assert result.wall_potential == pytest.approx(stangeby, abs=0.15)
+    assert result.ion_fluxes.shape == (3,)
+
+
+def test_kinetic_sheath_virtual_cathode_of_fig1():
+    result = sh.kinetic_sheath(
+        1.0, N_SOURCE, 0.8, emitted_density=3 * N_SOURCE, emitted_temperature=0.5
+    )
+    assert result.regime == "critical"
+    assert result.source_potential == pytest.approx(0.7, abs=0.05)
+    assert result.minimum_potential == pytest.approx(-1.65, abs=0.05)
+    assert result.wall_potential == pytest.approx(-0.8, abs=0.05)
+    assert "critical" in repr(result)
+
+
+@pytest.mark.parametrize(
+    ("mass", "critical", "largest", "phi_p", "phi_m", "electrons", "emitted"),
+    [
+        (MP + 2 * ME, 0.55, 57.54, 0.7, -1.65, 9.3e20, 2.8e20),
+        (ME, 0.27, 0.87, 0.47, -0.1, 6.5e21, 6.5e21),
+    ],
+)
+def test_kinetic_sheath_critical_limits_of_fig5(
+    mass, critical, largest, phi_p, phi_m, electrons, emitted
+):
+    # the largest δ is printed on p. 10; the rest is read off Fig. 5 (±10 %, ±0.05 V)
+    result, delta_c, delta_max = _critical_limits(mass)
+    assert delta_max == pytest.approx(largest, rel=0.02)
+    assert delta_c == pytest.approx(critical, rel=0.1)
+    assert result.source_potential == pytest.approx(phi_p, abs=0.05)
+    assert result.minimum_potential == pytest.approx(phi_m, abs=0.05)
+    assert result.ion_fluxes[0] == pytest.approx(6.5e20, rel=0.1)
+    assert result.electron_flux == pytest.approx(electrons, rel=0.1)
+    assert result.emitted_flux == pytest.approx(emitted, rel=0.1)
+
+
+def test_kinetic_sheath_well_depth_follows_eq47():
+    # past the onset φ_p, φ_m and the fluxes stay; φ_s − φ_m = T ln(δ/δ_c)
+    results = [
+        sh.kinetic_sheath(
+            1.0, N_SOURCE, 0.8, emitted_density=d * N_SOURCE, emitted_temperature=0.5
+        )
+        for d in (2.0, 20.0)
+    ]
+    a, b = results
+    assert b.source_potential == pytest.approx(a.source_potential, abs=1e-6)
+    assert b.minimum_potential == pytest.approx(a.minimum_potential, abs=1e-6)
+    assert b.emitted_flux == pytest.approx(a.emitted_flux, rel=1e-6)
+    assert b.electron_flux == pytest.approx(a.electron_flux, rel=1e-6)
+    _, delta_c, _ = _critical_limits(MP + 2 * ME)
+    for result, delta in zip(results, (2.0, 20.0)):
+        depth = result.wall_potential - result.minimum_potential
+        assert depth == pytest.approx(0.5 * math.log(delta / delta_c), abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {},
+        {"secondary_yield": 0.5, "secondary_temperature": 0.5},
+        {"secondary_yield": 0.95, "secondary_temperature": 0.5},
+        {"emitted_density": 0.3 * N_SOURCE, "emitted_temperature": 0.5},
+        {"emitted_density": 3 * N_SOURCE, "emitted_temperature": 0.5},
+        {"wall_current": 0.5},
+    ],
+)
+def test_kinetic_sheath_meets_its_conditions(kwargs):
+    result = sh.kinetic_sheath(1.0, N_SOURCE, 0.8, **kwargs)
+    charge_at_zero, source_sheath, sheath_field = _charge_conditions(result)
+    assert abs(charge_at_zero) < 1e-6
+    assert abs(source_sheath) < 1e-6
+    if result.regime == "critical":
+        assert abs(sheath_field) < 1e-6
+        assert result.minimum_potential < result.wall_potential
+    else:
+        # the field at the wall is real: the energy of the sheath is positive
+        assert sheath_field > 0
+        assert result.minimum_potential == result.wall_potential
+    # the current to the wall
+    current = (
+        result.ion_fluxes[0]
+        - result.electron_flux
+        + result.secondary_flux
+        + result.emitted_flux
+    )
+    gamma = kwargs.get("wall_current", 0.0)
+    assert current == pytest.approx(
+        gamma * result.ion_fluxes[0], abs=1e-9 * current + 1e8
+    )
+
+
+def test_kinetic_sheath_charge_numbers_enter_the_current():
+    # He+ with Mo+ and Mo2+: the wall collects Z Γ of each ion and floats
+    result = sh.kinetic_sheath(
+        2.0, [5e15, 3.5e15, 1.5e15], 2.0, [4.0, 96.0, 96.0], [1, 1, 2]
+    )
+    charge = np.sum(np.array([1, 1, 2]) * result.ion_fluxes)
+    assert result.electron_flux == pytest.approx(charge, rel=1e-9)
+    assert result.densities(0.0)["ions"].shape == (3,)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{}, {"emitted_density": 3 * N_SOURCE, "emitted_temperature": 0.5}],
+)
+def test_kinetic_sheath_profile_solves_poisson(kwargs):
+    result = sh.kinetic_sheath(1.0, N_SOURCE, 0.8, **kwargs)
+    profile = result.profile()
+    for part, start in (
+        ("sheath", result.wall_potential),
+        ("source_sheath", result.source_potential),
+    ):
+        data = profile[part]
+        x, phi = data["x"], data["potential"]
+        assert np.all(np.diff(x) > 0)
+        assert phi[0] == pytest.approx(start)
+        assert abs(phi[-1]) == pytest.approx(1e-3)
+        rho = E * (
+            data["ions"].sum(axis=0)
+            - data["electrons"]
+            - data["secondary"]
+            - data["emitted"]
+        )
+        laplacian = np.diff(np.diff(phi) / np.diff(x)) / np.diff(0.5 * (x[1:] + x[:-1]))
+        error = np.abs(laplacian + rho[1:-1] / EPS0) / np.max(np.abs(rho) / EPS0)
+        assert np.max(error[5:-5]) < 0.02
+    if result.regime == "critical":
+        # the minimum lies inside the sheath, where the field vanishes
+        sheath = profile["sheath"]
+        i = np.argmin(sheath["potential"])
+        assert sheath["potential"][i] == pytest.approx(result.minimum_potential)
+        assert 0 < i < sheath["x"].size - 1
+
+
+def test_kinetic_sheath_errors():
+    with pytest.raises(ValueError, match="too strong"):
+        sh.kinetic_sheath(
+            1.0,
+            N_SOURCE,
+            0.8,
+            emitted_density=N_SOURCE,
+            emitted_temperature=0.5,
+            emitted_mass=ME,
+        )
+    with pytest.raises(ValueError, match="positive"):
+        sh.kinetic_sheath(1.0, N_SOURCE, -0.8)
+    with pytest.raises(ValueError, match="positive"):
+        sh.kinetic_sheath(1.0, N_SOURCE, 0.8, secondary_yield=-0.1)
+
+
+# ---------------------------------------------------------------------------------------------
+# Child–Langmuir with several species
+# ---------------------------------------------------------------------------------------------
+U = 1.66053906660e-27
+MASSES = np.array([4.0026, 95.95, 95.95]) * U
+CHARGES = np.array([1, 1, 2])
+
+
+@pytest.mark.parametrize(
+    ("mass", "charge", "speed"),
+    [(4.0026 * U, 1, 0.0), (95.95 * U, 2, 0.0), (4.0026 * U, 1, 2e4), (ME, 1, 1e6)],
+)
+def test_child_langmuir_mixture_of_one_species(mass, charge, speed):
+    one = sh.child_langmuir(
+        800.0, 1e-3, mass=mass, charge=charge * E, initial_velocity=speed
+    )
+    mix = sh.child_langmuir_mixture(800.0, 1e-3, [1.0], [mass], [charge], [speed])
+    assert mix == pytest.approx(one, rel=1e-9)
+
+
+def test_child_langmuir_mixture_weighs_species_by_root_mass_over_charge():
+    # from rest: Σ J_j √(m_j / (2 Z_j e)) = (4/9) ε₀ V^{3/2} / d²
+    shares = np.array([0.5, 0.35, 0.15])
+    total = sh.child_langmuir_mixture(800.0, 1e-3, shares, MASSES, CHARGES)
+    weighted = np.sum(total * shares * np.sqrt(MASSES / (2 * CHARGES * E)))
+    assert weighted == pytest.approx(4 / 9 * EPS0 * 800.0**1.5 / 1e-6, rel=1e-9)
+    # a species split in two is the same species
+    split = sh.child_langmuir_mixture(
+        800.0, 1e-3, [0.25, 0.25, 0.5], MASSES[[0, 0, 1]], CHARGES[[0, 0, 1]], 3e3
+    )
+    whole = sh.child_langmuir_mixture(
+        800.0, 1e-3, [0.5, 0.5], MASSES[:2], CHARGES[:2], 3e3
+    )
+    assert split == pytest.approx(whole, rel=1e-9)
+    # metal ions lower the current the sheath passes; injection raises it
+    assert total < sh.child_langmuir(800.0, 1e-3, mass=MASSES[0])
+    assert sh.child_langmuir_mixture(800.0, 1e-3, shares, MASSES, CHARGES, 1e4) > total
+
+
+def test_child_langmuir_mixture_broadcasts_and_scales():
+    voltages = np.array([100.0, 400.0])
+    gaps = np.array([1e-3, 2e-3])
+    out = sh.child_langmuir_mixture(voltages, gaps, [0.5, 0.5], MASSES[:2])
+    assert out.shape == (2,)
+    assert out[1] / out[0] == pytest.approx(4.0**1.5 / 4.0, rel=1e-9)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"fractions": [-0.1, 1.0]},
+        {"fractions": [0.0, 0.0]},
+        {"masses": [0.0, MASSES[0]]},
+        {"charge_numbers": [0, 1]},
+    ],
+)
+def test_child_langmuir_mixture_errors(kwargs):
+    args = {"fractions": [0.5, 0.5], "masses": MASSES[:2], "charge_numbers": [1, 1]}
+    args.update(kwargs)
+    with pytest.raises(ValueError, match="fractions"):
+        sh.child_langmuir_mixture(100.0, 1e-3, **args)
+
+
+@pytest.mark.parametrize("ratio", [1e-6, 1e-4])
+def test_child_langmuir_mixture_collisionless_limit(ratio):
+    shares = [0.5, 0.35, 0.15]
+    free = sh.child_langmuir_mixture(800.0, 1e-3, shares, MASSES, CHARGES)
+    rare = sh.child_langmuir_mixture(
+        800.0, 1e-3, shares, MASSES, CHARGES, mean_free_paths=1e-3 / ratio
+    )
+    assert rare == pytest.approx(free, rel=10 * ratio + 1e-6)
+
+
+def test_child_langmuir_mixture_strongly_collisional_limit():
+    # Σ J_j √(π m_j / (2 Z_j e λ_j)) = (2/3)(5/3)^{3/2} ε₀ V^{3/2} / d^{5/2}
+    shares = np.array([0.5, 0.35, 0.15])
+    lam = np.array([1e-6, 2e-6, 4e-6])
+    total = sh.child_langmuir_mixture(
+        800.0, 1e-3, shares, MASSES, CHARGES, mean_free_paths=lam
+    )
+    weighted = np.sum(
+        total * shares * np.sqrt(np.pi * MASSES / (2 * CHARGES * E * lam))
+    )
+    law = 2 / 3 * (5 / 3) ** 1.5 * EPS0 * 800.0**1.5 / 1e-3**2.5
+    assert weighted == pytest.approx(law, rel=0.01)
+
+
+def test_child_langmuir_mixture_collisions_lower_the_current():
+    gaps = np.array([1e-4, 1e-3, 1e-2])
+    free = sh.child_langmuir_mixture(800.0, gaps, [1.0], MASSES[:1])
+    hit = sh.child_langmuir_mixture(
+        800.0, gaps, [1.0], MASSES[:1], mean_free_paths=1e-3
+    )
+    ratio = hit / free
+    assert np.all(ratio < 1) and np.all(np.diff(ratio) < 0)
+    # a collisionless metal share keeps more of the current than a colliding one
+    mixed = [0.5, 0.5]
+    only_gas = sh.child_langmuir_mixture(
+        800.0, 1e-2, mixed, MASSES[:2], mean_free_paths=[1e-3, np.inf]
+    )
+    both = sh.child_langmuir_mixture(
+        800.0, 1e-2, mixed, MASSES[:2], mean_free_paths=1e-3
+    )
+    assert both < only_gas < sh.child_langmuir_mixture(800.0, 1e-2, mixed, MASSES[:2])
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"mean_free_paths": [0.0, 1.0]},
+        {"mean_free_paths": 1e-3, "initial_velocities": 1e3},
+    ],
+)
+def test_child_langmuir_mixture_collision_errors(kwargs):
+    with pytest.raises(ValueError, match="mean free paths"):
+        sh.child_langmuir_mixture(100.0, 1e-3, [0.5, 0.5], MASSES[:2], **kwargs)

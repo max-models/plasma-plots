@@ -1,0 +1,140 @@
+---
+title: Refined meshes
+description: The leaves of an adaptive mesh by level or rank, a field filled exactly on its leaves, the leaves over any slice, and a mesh that follows a drifting blob.
+---
+
+import PlotlyFigure from '@max-models/maxpages/components/PlotlyFigure.astro';
+
+An AMR code (a quadtree or block-structured code) covers its domain with
+rectangular leaves of several sizes. plasma-plots draws them from plain arrays:
+the corners of every leaf, and optionally its level, its owning rank and its
+particles. The leaves need no reader of a code's files; HDF5 dumps of a
+quadtree (a leaf table and one block of points per leaf) have one
+(`from_amr_hdf5`, below). The functions are in
+[`plasma_plots.amr`](/plasma-plots/api/plasma_plots/amr/).
+
+## Leaves by level
+
+```python
+import plasma_plots
+
+cells = plasma_plots.amr_cells(boxes, ranks=owner, counts=particles)
+plasma_plots.plot_amr(cells, xlabel="$x$ [mm]", ylabel="$y$ [mm]")
+```
+
+`boxes` is an `(n, 4)` array of `(x0, y0, x1, y1)`. `amr_cells` also takes
+`lower=` and `upper=` corners, a Dataset with the variables `x0`, `y0`, `x1`,
+`y1` (and `level`, `rank`, `count`), or the leaves of a
+[quadtree](/plasma-plots/guides/trees/). Without `levels=`, the levels follow
+from the leaf sizes: halving the sides adds a level. `scale=1e3` turns leaves
+in m into mm. The outlines are colored by level, with one color per level.
+
+<PlotlyFigure src="/plotly/plotly_amr_levels.plotly.json" poster="/plotly/plotly_amr_levels.png" posterDark="/plotly/plotly_amr_levels.dark.png" />
+
+## Ranks
+
+```python
+plasma_plots.plot_amr(cells, color="rank", fill=True)
+```
+
+`color="rank"` colors by the owning MPI rank, and `color="count"` by the
+particles in each leaf. `fill=True` fills the leaves instead of coloring their
+outlines, which shows a domain decomposition at a glance. Here four ranks split
+the leaves along a Morton curve, each with about the same number of particles,
+so the ranks that hold the blob own only a small area.
+
+<PlotlyFigure src="/plotly/plotly_amr_ranks.plotly.json" poster="/plotly/plotly_amr_ranks.png" posterDark="/plotly/plotly_amr_ranks.dark.png" />
+
+## A field on the leaves
+
+```python
+plasma_plots.plot_amr(cells, density, log=True)
+```
+
+With one value per leaf, every leaf is filled with its value. The values are
+drawn on the rectilinear grid of all leaf edges, so each leaf shows exactly
+its own value, neither interpolated nor resampled. A DataArray's `label` and
+`units` name the color bar. `symmetric=True` centers a signed field on zero,
+and `outline_color="none"` leaves out the outlines.
+
+<PlotlyFigure src="/plotly/plotly_amr_density.plotly.json" poster="/plotly/plotly_amr_density.png" posterDark="/plotly/plotly_amr_density.dark.png" />
+
+## The leaves over any slice
+
+```python
+n = plasma_plots.amr_to_grid(cells, density)
+n.plasma.plot.slice(x="x", y="y", overlays={"cells": cells})
+```
+
+`amr_to_grid` puts a field on the leaves onto a uniform `(y, x)` DataArray at
+the finest level (or `level=`). A coarse leaf fills all the grid cells inside
+it, and finer leaves are averaged by area. Then every array plot works on the
+field: slices, lineouts, spectra. The `cells` overlay outlines the leaves on
+any slice, panel or animation. `cell_color` is a color, or `"level"`, `"rank"`
+or `"count"`. For an animation, pass one mesh per value of the sweep, or a dict
+of sweep values to meshes.
+
+<PlotlyFigure src="/plotly/plotly_amr_overlay.plotly.json" poster="/plotly/plotly_amr_overlay.png" posterDark="/plotly/plotly_amr_overlay.dark.png" />
+
+## Over time
+
+```python
+plasma_plots.animate_amr(meshes, densities, times=t, log=True)
+```
+
+One mesh per frame (the number of leaves may change), with optional values per
+frame. The color scale is fixed over the animation. The refinement follows the
+blob as it drifts. With `backend="plotly"` the frames get a slider.
+
+<PlotlyFigure src="/plotly/plotly_amr_movie.plotly.json" poster="/plotly/plotly_amr_movie.png" posterDark="/plotly/plotly_amr_movie.dark.png" />
+
+## HDF5 dumps
+
+A quadtree code can write its fields to HDF5 as a table of leaves (level and
+coordinates) and, per field, one block of points per leaf. Every leaf holds the
+same block at every level, so the tree is a block-structured mesh and the plots
+above work on it directly.
+
+```python
+run = plasma_plots.from_amr_hdf5({"phi": "phi.h5", "rho": "rho.h5"})
+plasma_plots.plot_amr(run.cells, run.fields["rho"].mean(axis=(1, 2)), log=True)
+```
+
+`save_amr_vtk` writes the tree as a `vtkOverlappingAMR` for ParaView, one
+block per leaf and one AMR level per refinement level: nothing is resampled,
+*AMR Blocks* shows the grid, and a slice takes the finest level at each point.
+The fields become point data ("level" too). ParaView reads level 0 only by
+default; set *Default Number Of Levels* to 0 for all of them. `flat_level=`
+also writes a uniform grid at one level, for line plots and volume rendering.
+
+```python
+plasma_plots.save_amr_vtk(run, "run.vth", flat_level=4, leaves=True)
+```
+
+`leaves=True` also writes `run_leaves.vtu`, one flat quad per leaf: show it as
+*Wireframe* over a field to draw the mesh. (*AMR Blocks* draws the same grid
+too, but as boxes with a height, which frames badly in a small domain.)
+`open_in_paraview` writes the view script next to the files and opens it:
+the field as a colored surface (from the flat `.vti`), the leaves over it
+and a camera looking down `z`. With `screenshot=` it renders an image
+offscreen instead.
+
+```python
+plasma_plots.open_in_paraview("run.vth", field="phi")
+plasma_plots.open_in_paraview("run.vth", field="phi", screenshot="run.png")
+```
+
+## From arrays
+
+A code that holds its tree in memory (a Python binding, a test) needs no file:
+`amr_dump` builds the dump from the corners and levels of the leaves and one
+`(leaves, ny, nx)` block of points per field. `plot_amr` and `amr_to_grid` then
+take the dump and a field name and show it at the resolution of the points: each
+leaf block is cut into cells (`run.sub_cells("phi")`), each with the mean of its
+four corner points, not one value per leaf.
+
+```python
+run = plasma_plots.amr_dump(lower, upper, levels, {"phi": phi_points})
+plasma_plots.plot_amr(run, "phi", outline_color="none")
+image = plasma_plots.amr_to_grid(run, "phi")
+```

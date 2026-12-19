@@ -16,6 +16,7 @@ from plasma_plots.charts import (  # noqa: E402
     plot_child_langmuir,
     plot_cross_sections,
     plot_matrix,
+    plot_roofline,
     plot_scan,
     plot_stacked,
     plot_twin,
@@ -360,3 +361,67 @@ def test_variables_draws_profiles_and_slices():
         plot_variables(state, ["T"])
     with pytest.raises(ValueError, match="no data variables"):
         plot_variables(xr.Dataset())
+
+
+def _cases():
+    return xr.Dataset(
+        {
+            "intensity": ("case", [1.35, 1.44, 4.14]),
+            "performance": ("case", [6.94, 10.44, 13.1]),
+            "intensity_low": ("case", [1.33, 1.42, 4.07]),
+            "intensity_high": ("case", [1.37, 1.46, 4.22]),
+        },
+        coords={"case": ["devel", "vectorised", "float32"]},
+    )
+
+
+def test_roofline_draws_ceilings_points_and_arrows():
+    compute = {"FP64 FMA": 80.6, "FP64 scalar": 13.1}
+    bandwidth = {"L1": 392.0, "DRAM": 33.0}
+    result = _cases().plasma.plot.roofline(
+        compute=compute, bandwidth=bandwidth, arrows=[("devel", "vectorised")]
+    )
+    ax = result.ax
+    assert ax.get_xscale() == "log" and ax.get_yscale() == "log"
+    lines = [line for line in ax.get_lines() if line.get_label().startswith("_child")]
+    # a slope ends on the peak at its ridge; a ceiling starts on the widest slope
+    slopes = {tuple(np.round(line.get_xydata()[-1], 6)) for line in lines}
+    assert (round(80.6 / 33.0, 6), 80.6) in slopes
+    assert (round(80.6 / 392.0, 6), 80.6) in slopes
+    starts = {tuple(np.round(line.get_xydata()[0], 6)) for line in lines}
+    assert (round(13.1 / 392.0, 6), 13.1) in starts
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == [
+        "devel",
+        "vectorised",
+        "float32",
+    ]
+    arrows = [a for a in ax.texts if getattr(a, "arrow_patch", None) is not None]
+    assert len(arrows) == 1
+    assert arrows[0].xy == (1.44, 10.44)
+    labels = {t.get_text() for t in ax.texts}
+    assert {"FP64 FMA 80.6", "FP64 scalar 13.1", "DRAM 33", "L1 392"} <= labels
+    plt.close(result.fig)
+
+
+def test_roofline_alone_and_its_errors():
+    result = plot_roofline(compute={"peak": 10.0}, bandwidth={"memory": 1.0})
+    assert result.ax.get_legend() is None
+    assert result.ax.get_xlim() == pytest.approx((1e-2, 1e3))
+    plt.close(result.fig)
+    with pytest.raises(ValueError, match="at least one"):
+        plot_roofline(compute={}, bandwidth={"memory": 1.0})
+    with pytest.raises(ValueError, match="'case' dimension"):
+        plot_roofline(
+            _cases().rename(case="run"), compute={"p": 1.0}, bandwidth={"m": 1.0}
+        )
+    with pytest.raises(ValueError, match="lacks"):
+        plot_roofline(
+            _cases().drop_vars("performance"), compute={"p": 1.0}, bandwidth={"m": 1.0}
+        )
+    with pytest.raises(ValueError, match="unknown case 'other'"):
+        plot_roofline(
+            _cases(),
+            compute={"p": 1.0},
+            bandwidth={"m": 1.0},
+            arrows=[("devel", "other")],
+        )

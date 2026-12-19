@@ -6,7 +6,7 @@ requires = [
 
 [project]
 name = "plasma-plots"
-version = "0.3.0"
+version = "0.4.0"
 description = "Plots and diagnostics of labeled xarray output from plasma simulations, such as Struphy"
 readme = "README.md"
 license.text = "MIT"
@@ -45,10 +45,6 @@ optional-dependencies.dev = [
   "ruff",
   "struphy>=3.4.0",
 ]
-# plasma_plots.geometry.plot_domain: simgeometry domains as drawings with their measurements
-optional-dependencies.geometry = [
-  "simgeometry[plot]>=0.2.1",
-]
 optional-dependencies.gallery = [
   "kaleido",
   "plotly",
@@ -70,6 +66,11 @@ optional-dependencies.profiling = [
 ]
 optional-dependencies.pyvista = [
   "imageio",
+  "pyvista",
+]
+# plasma_plots.from_amr_hdf5 and save_amr_vtk: HDF5 quadtree dumps as VTK AMR
+optional-dependencies.amr = [
+  "h5py",
   "pyvista",
 ]
 # plasma_plots.scene: trame-pyvista exports the vtk.js page, nest-asyncio2 starts its server
@@ -102,7 +103,6 @@ packages.find.where = [
 [tool.uv.sources]
 maxplotlibx = { git = "https://github.com/max-models/maxplotlib", branch = "devel" }
 scope-profiler = { git = "https://github.com/max-models/scope-profiler", branch = "devel" }
-simgeometry = { git = "https://github.com/max-models/simgeometry", branch = "devel" }
 
 [tool.ruff]
 line-length = 88

@@ -1,9 +1,9 @@
 // @ts-check
-// The shared max-models setup (@max-models/starlight-theme): base path, palette, header, math, the
+// The shared max-models setup (@max-models/maxpages): base path, palette, header, math, the
 // API reference and the link check. What is particular to plasma-plots is below: NumPy docstrings,
 // the griffe extension and more inventories for the API reference, the llms.txt files, and the
 // accessor pages (scripts/accessor_pages.py), whose CSS is in src/styles/custom.css.
-import { defineDocs, pydocsSidebarGroup } from '@max-models/starlight-theme';
+import { defineDocs, pydocsSidebarGroup } from '@max-models/maxpages';
 import starlightLlmsTxt from 'starlight-llms-txt';
 
 export default defineDocs({
@@ -40,14 +40,18 @@ export default defineDocs({
 				{ label: 'Interactive plots (Plotly)', slug: 'guides/plotly' },
 				{ label: 'LaTeX figures (TikZ)', slug: 'guides/latex' },
 				{ label: '3-D views', slug: 'guides/3d-views' },
+				{ label: 'Geometry views', slug: 'guides/geometry' },
 				{ label: 'Time series & comparisons', slug: 'guides/timeseries' },
 				{ label: 'Diagnostics', slug: 'guides/analysis' },
 				{ label: 'Spectral analysis', slug: 'guides/spectral' },
 				{ label: 'Particles & distributions', slug: 'guides/particles' },
+				{ label: 'Energy distributions', slug: 'guides/distributions' },
+				{ label: 'Energy and load balance', slug: 'guides/balances' },
 				{ label: 'Field lines', slug: 'guides/field-lines' },
 				{ label: 'Whole-run plots', slug: 'guides/output-plots' },
 				{ label: 'Charts and styles', slug: 'guides/charts' },
 				{ label: 'Quadtrees', slug: 'guides/trees' },
+				{ label: 'Refined meshes', slug: 'guides/amr' },
 				{ label: 'Profiling', slug: 'guides/profiling' },
 				{ label: 'MPI runs', slug: 'guides/mpi' },
 				{ label: 'Gallery helpers', slug: 'guides/gallery-helpers' },

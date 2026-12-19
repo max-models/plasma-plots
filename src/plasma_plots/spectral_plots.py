@@ -31,8 +31,15 @@ def _axes(ax, **kwargs):
 
 
 def _mark_frequencies(ax, frequencies, *, horizontal=False):
+    """Dotted lines at named frequencies, and shaded bands for ``(lo, hi)`` pairs."""
     artists = []
     for i, (label, omega) in enumerate((frequencies or {}).items()):
+        if np.ndim(omega) == 1 and len(omega) == 2:
+            span = ax.axhspan if horizontal else ax.axvspan
+            artists.append(
+                span(*map(float, omega), color="0.5", alpha=0.22, lw=0, label=label)
+            )
+            continue
         line = ax.axhline if horizontal else ax.axvline
         artists.append(line(omega, color="k", lw=0.9, ls=(0, (1, 2 + i)), label=label))
     return artists
@@ -65,6 +72,7 @@ def plot_power_spectrum(
     logy: bool = True,
     dynamic_range: float | None = 8.0,
     omega_max: float | None = None,
+    ordinary: bool = False,
     ax=None,
     title: str | None = None,
 ):
@@ -94,7 +102,8 @@ def plot_power_spectrum(
         ``spectrum`` (with one band selected), or an ``(omega_lo, omega_hi)`` pair.
     frequencies : dict, optional
         Named reference frequencies drawn as vertical dotted lines, e.g.
-        ``{"gap": 0.8}`` for a continuum-gap estimate.
+        ``{"gap": 0.8}`` for a continuum-gap estimate, or as shaded bands for ``(lo, hi)``
+        pairs, e.g. ``{"benchmark": (41.1e3, 46.1e3)}`` for the spread of a benchmark.
     logy : bool, optional
         Logarithmic power axis. Default: True.
     dynamic_range : float, optional
@@ -102,6 +111,10 @@ def plot_power_spectrum(
         near-zero DC bin). ``None`` for Matplotlib's limits. Default: 8.0.
     omega_max : float, optional
         The highest frequency shown. Default: all.
+    ordinary : bool, optional
+        Show the ordinary frequency ``f = ω / 2π`` (in Hz for a time in seconds) instead of the
+        angular frequency ``ω``; ``band`` pairs, ``frequencies`` and ``omega_max`` are then in
+        ``f`` too, and the peaks are labeled with ``f``. Default: ``False``.
     ax : matplotlib.axes.Axes, optional
         The axes to draw into. Default: a new figure.
     title : str, optional
@@ -111,7 +124,8 @@ def plot_power_spectrum(
     -------
     PlotResult
         The figure, the axes and the drawn artists; ``data`` holds the plotted ``power`` and
-        the ``peaks`` Dataset (``None`` without ``peaks``).
+        the ``peaks`` Dataset (``None`` without ``peaks``; with ``ordinary`` it has the refined
+        peak frequencies ``f`` as well).
 
     Raises
     ------
@@ -139,8 +153,9 @@ def plot_power_spectrum(
     others = [d for d in power.dims if d not in ("omega", "component")]
     dims = others if dims is None else ([dims] if isinstance(dims, str) else list(dims))
     reduced = power.mean(dims, keep_attrs=True) if dims else power
+    scale = 1.0 / (2.0 * np.pi) if ordinary else 1.0  # shown frequency per omega
     if omega_max is not None:
-        reduced = reduced.sel(omega=slice(None, omega_max))
+        reduced = reduced.sel(omega=slice(None, omega_max / scale))
     lines_over = [d for d in reduced.dims if d != "omega"]
     if len(lines_over) > 1:
         raise ValueError(f"reduce all but one of {lines_over} (pass dims=...)")
@@ -158,7 +173,7 @@ def plot_power_spectrum(
         values = np.asarray(line)
         if logy:
             values = np.where(values > 0, values, np.nan)
-        (artist,) = ax.plot(line.omega, values, ".-", ms=3, label=label)
+        (artist,) = ax.plot(line.omega * scale, values, ".-", ms=3, label=label)
         artists.append(artist)
     found = None
     if peaks:
@@ -167,19 +182,26 @@ def plot_power_spectrum(
                 "peaks= needs a single line; reduce every dimension but omega"
             )
         found = spectral.spectral_peaks(reduced, n_peaks=peaks)
+        if ordinary:
+            found["f"] = found.omega_refined * scale
+            found["f"].attrs = {"long_name": "frequency", "label": "$f$"}
         artists.append(
-            ax.plot(found.omega, found.power, "v", color="C3", ms=7, label="peaks")[0]
+            ax.plot(
+                found.omega * scale, found.power, "v", color="C3", ms=7, label="peaks"
+            )[0]
         )
         for omega, value in zip(found.omega_refined.values, found.power.values):
             ax.annotate(
-                f"{omega:.3g}",
-                (omega, value),
+                f"{omega * scale:.4g}" if ordinary else f"{omega:.3g}",
+                (omega * scale, value),
                 textcoords="offset points",
                 xytext=(4, 6),
                 fontsize="small",
             )
     span = _band(band)
     if span is not None:
+        if ordinary and not isinstance(band, (tuple, list, np.ndarray)):
+            span = (span[0] * scale, span[1] * scale)  # a filter's band is in omega
         artists.append(ax.axvspan(*span, color="C2", alpha=0.18, label="filter band"))
     artists += _mark_frequencies(ax, frequencies)
     if logy:
@@ -188,7 +210,7 @@ def plot_power_spectrum(
         if dynamic_range is not None and top > 0:
             ax.set_ylim(top * 10.0**-dynamic_range, top * 3)
     ax.set(
-        xlabel=OMEGA,
+        xlabel="$f$" if ordinary else OMEGA,
         # the title names the quantity; the axis keeps short ("power [(m/s)²]")
         ylabel=f"power [{power.attrs['units']}]"
         if power.attrs.get("units")

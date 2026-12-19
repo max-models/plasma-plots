@@ -110,6 +110,12 @@ What is where
   reads the particles as a marker Dataset (``x``, ``px``, ``vx``, ``weighting``, ``species``,
   in SI units, over ``marker`` and ``t``) for ``phase_space`` and ``scatter``;
   ``plasma_plots.openpmd_meshes(path, iteration=-1)`` the mesh records on their grids.
+* takeout's layouts (the max-models output format, field maps and beam markers):
+  ``plasma_plots.from_takeout("run.nc")`` attaches the physical coordinates, units and labels
+  (``.plasma`` does it too); ``run.plasma.plot.overview()``, ``.density()``, ``.fields()`` and
+  ``.scalars()`` draw a whole run, ``run.plasma.data.markers()`` its marker samples in the
+  layout of ``phase_space`` and ``trajectories``, and a ``FieldMap`` is read through
+  ``from_takeout(field_map)`` (see the "takeout output" guide).
 * Stellarator coils (CoilStellaration, DESC): ``plasma_plots.from_coilset(coilset)`` expands a
   coilset into every coil over ``(coil, s)`` with ``current``, ``length`` and ``curvature``;
   ``plasma_plots.from_boundary(boundary)`` evaluates a ConStellaration boundary (with its
@@ -157,9 +163,9 @@ ranks get a ``SkippedPlot`` whose methods do nothing, so one script runs unchang
 in parallel. Analysis runs on every rank. See :mod:`plasma_plots.mpi`.
 
 The functions behind the accessors, for plain ``xarray.DataArray`` input, are in
-``plasma_plots.plotting``, ``.charts``, ``.phase_space``, ``.geometry``, ``.trees``, ``.analysis``,
-``.spectral``, ``.spectral_plots``, ``.fieldlines``, ``.fieldline_plots``, ``.pyvista_plots`` and
-``.arrays``.
+``plasma_plots.plotting``, ``.charts``, ``.phase_space``, ``.geometry``, ``.trees``, ``.amr``,
+``.distributions``, ``.balance``, ``.analysis``, ``.spectral``, ``.spectral_plots``,
+``.fieldlines``, ``.fieldline_plots``, ``.pyvista_plots`` and ``.arrays``.
 
 Guides and the full reference: https://max-models.github.io/plasma-plots (for language models:
 https://max-models.github.io/plasma-plots/llms.txt).
@@ -193,8 +199,12 @@ Runs as is, on synthetic data:
 'PlotResult'
 """
 
-from . import output_accessors  # noqa: F401  (registers Output.plot, if struphy is installed)
+from . import (
+    output_accessors,  # noqa: F401  (registers Output.plot, if struphy is installed)
+)
 from .accessors import PlasmaAccessor
+from .amr import amr_cells, amr_to_grid, animate_amr, plot_amr
+from .amr_hdf5 import AMRDump, amr_dump, from_amr_hdf5, save_amr_vtk, to_vtk_leaves
 from .arrays import repeat_periodic
 from .coils import from_boundary, from_coilset
 from .desc import from_desc
@@ -203,30 +213,45 @@ from .geometry import plot_domain
 from .gvec import from_gvec
 from .mpi import SkippedPlot, is_plotting_rank, mpi_rank
 from .openpmd import from_openpmd, openpmd_meshes
+from .paraview_view import open_in_paraview, paraview_script
 from .plotly_backend import get_backend, get_math, set_backend, set_math
 from .plotting import save_figure
 from .pyvista_plots import scene, scene_to_plotly
 from .styles import get_style, set_style, style
+from .takeout import from_takeout, is_takeout
 from .trees import animate_quadtree, plot_quadtree
 
 __all__ = [
     "SkippedPlot",
     "PlasmaAccessor",
+    "amr_cells",
+    "amr_to_grid",
+    "animate_amr",
+    "plot_amr",
     "figure",
     "from_boundary",
     "from_coilset",
     "from_desc",
     "from_gvec",
     "from_openpmd",
+    "AMRDump",
+    "amr_dump",
+    "from_amr_hdf5",
+    "from_takeout",
     "get_backend",
     "get_math",
     "get_style",
     "is_plotting_rank",
+    "is_takeout",
     "mpi_rank",
     "openpmd_meshes",
+    "open_in_paraview",
+    "paraview_script",
     "plot_domain",
     "animate_quadtree",
     "plot_quadtree",
+    "save_amr_vtk",
+    "to_vtk_leaves",
     "save_figure",
     "scene",
     "scene_to_plotly",

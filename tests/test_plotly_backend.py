@@ -67,7 +67,16 @@ def test_every_matplotlib_plot_method_has_the_backend_option():
             "frames",
         },
         "SliceView": {"save_frames"},
-        "DatasetPlots": {"orbits_3d", "coils_3d"},
+        "DatasetPlots": {
+            "orbits_3d",
+            "coils_3d",
+            # composed figures, saved and converted by plasma_plots.figure; set the backend
+            # with plasma_plots.set_backend()
+            "density",
+            "fields",
+            "scalars",
+            "overview",
+        },
         "OutputPlots": {"equilibrium_3d", "domain_3d", "profile", "__call__"},
     }
     classes = [

@@ -27,6 +27,13 @@ With ``backend="tikz"`` the drawing is TikZ code for a paper. It also takes the 
 without simgeometry. :func:`dimension_line` draws one such measurement anywhere, and
 :func:`dimension_chains` computes them without drawing.
 
+The views of `simgeometry <https://github.com/max-models/simgeometry>`_ and `mpiarray
+<https://github.com/max-models/mpiarray>`_ objects read what those packages return and import
+neither: :func:`plot_shape` (1-D and 2-D shapes, slices of 3-D ones and domains, Matplotlib),
+:func:`plot_shape_3d` (surfaces in a PyVista scene), :func:`plot_section_3d`, :func:`plot_grid`,
+:func:`plot_decomposition` (one box per MPI rank), :func:`plot_crossings` (grid edges crossing
+the geometry) and :func:`show`, which picks one of them from the object.
+
 Examples
 --------
 >>> phi.plasma.plot.slice(
@@ -1803,3 +1810,1253 @@ def plot_domain(
     if views is None:
         return PlotResult(fig, axes_list[0], artists, [], data[0])
     return PlotResult(fig, axes_list, artists, [], {"views": data})
+
+
+# ---------------------------------------------------------------------------------------------
+# Views of simgeometry and mpiarray objects: shapes, sections, grids, decompositions, crossings
+# ---------------------------------------------------------------------------------------------
+#
+# Nothing here imports simgeometry or mpiarray. The views read what those objects return as data:
+# ``outlines()``, ``slice()``, ``to_mesh()``, ``contains_points()``, ``named_objects``,
+# ``get_grid_points()``, ``node_points()``, ``subdomain_boxes()`` and the ``points`` and
+# ``normals`` of cut edges. Points are component-major, ``(ndim, n)``, as simgeometry stores them.
+
+_MAX_LEGEND_RANKS = 16
+
+
+def _host(array):
+    """``array`` as a float NumPy array, copied from the GPU if it lives there."""
+    if not isinstance(array, np.ndarray) and hasattr(array, "get"):
+        array = array.get()
+    return np.asarray(array, dtype=float)
+
+
+def _domain_parts(obj, grid):
+    """``(shape, grid)`` of a ``SimulationDomain`` (its collection and, for ``grid=True``,
+    its grid), else ``obj`` and ``grid`` as given."""
+    if grid is False:
+        grid = None
+    if hasattr(obj, "geometry") and hasattr(obj, "grid") and hasattr(obj, "ndim"):
+        return obj.geometry, (obj.grid if grid is True else grid)
+    if grid is True:
+        raise ValueError("grid=True needs a SimulationDomain; pass the grid itself")
+    return obj, grid
+
+
+def _has_names(shape) -> bool:
+    """Whether the objects have names of their own, not ``_named``'s ``"geometry"``."""
+    return isinstance(shape, (dict, list, tuple)) or hasattr(shape, "named_objects")
+
+
+def _named(shape) -> dict:
+    """The named objects of a collection, a dict or a list of shapes, or ``{"geometry": shape}``."""
+    if isinstance(shape, dict):
+        return dict(shape)
+    if isinstance(shape, (list, tuple)):
+        named = {}
+        for item in shape:
+            kind = type(item).__name__.lower()
+            named[f"{kind} {sum(k.startswith(kind) for k in named) + 1}"] = item
+        return named
+    objects = getattr(shape, "named_objects", None)
+    if objects is not None:
+        return dict(objects)
+    return {"geometry": shape}
+
+
+def _extent(shape, objects, bounds):
+    """``(lower, upper)`` of the view: ``bounds``, the shape's, or the union of the objects'."""
+    if bounds is not None:
+        return _host(bounds[0]), _host(bounds[1])
+    if hasattr(shape, "lower_bound"):
+        return _host(shape.lower_bound), _host(shape.upper_bound)
+    if not objects:
+        raise ValueError("an empty geometry needs bounds")
+    return (
+        np.min([_host(o.lower_bound) for o in objects.values()], axis=0),
+        np.max([_host(o.upper_bound) for o in objects.values()], axis=0),
+    )
+
+
+def _object_colors(names, colors, styles, color_by="name"):
+    """One Matplotlib color per object: a collection's style, ``colors``, or the color cycle."""
+    chosen = []
+    for i, name in enumerate(names):
+        style = styles.get(name, {})
+        if isinstance(colors, dict):
+            given = colors.get(name)
+        elif isinstance(colors, (list, tuple)):
+            given = colors[i % len(colors)]
+        else:
+            given = colors
+        default = f"C{i % 10}" if color_by == "name" else "C0"
+        chosen.append(style.get("color", style.get("facecolor", given or default)))
+    return chosen
+
+
+def _selection(shape, x, y, z):
+    """``{name: value}`` of the slice, checked against the shape's axes."""
+    selection = {k: v for k, v in zip(AXES, (x, y, z)) if v is not None}
+    if len(selection) > 1:
+        raise ValueError(f"select one coordinate for a slice; got {sorted(selection)}")
+    if selection:
+        names = tuple(getattr(shape, "axis_names", AXES[: shape.ndim]))
+        name = next(iter(selection))
+        if shape.ndim != 3 or name not in names:
+            raise ValueError(
+                f"a slice at {name}= needs a 3-D shape with that axis; the axes are {names}"
+            )
+    return selection
+
+
+def _sampled_mask(shape, lower, upper, resolution):
+    """``(xs, ys, inside)`` of ``shape.contains_points`` on ``resolution`` samples per axis."""
+    xs = np.linspace(lower[0], upper[0], resolution)
+    ys = np.linspace(lower[1], upper[1], resolution)
+    xx, yy = np.meshgrid(xs, ys, indexing="ij")
+    inside = np.asarray(
+        _host(shape.contains_points(np.array([xx.ravel(), yy.ravel()]))), dtype=bool
+    )
+    return xs, ys, inside.reshape(xx.shape)
+
+
+def _exact_loops(shape):
+    """The outline loops of a 2-D shape, or ``None`` when it has none (e.g. a function object)."""
+    try:
+        return [_host(loop) for loop in shape.outlines()]
+    except (AttributeError, NotImplementedError, ImportError):
+        return None
+
+
+def _fill(ax, shape, lower, upper, *, color, opacity, resolution, label, zorder=3):
+    """Draw one 2-D shape (a section included) into ``ax``; return the legend handle."""
+    from matplotlib import patches
+    from matplotlib.colors import ListedColormap, to_rgba
+
+    style = {"facecolor": to_rgba(color, opacity), "edgecolor": color, "zorder": zorder}
+    source = getattr(shape, "source", None)  # a section: sampled outlines of its source
+    if source is not None and getattr(source, "inverted", False):
+        loops, inverted = None, False  # its region runs into the bounds: sample it
+    else:
+        inverted = bool(getattr(shape, "inverted", False))
+        loops = _exact_loops(shape)
+    if loops is not None and not getattr(shape, "closed", True):
+        for loop in loops:  # an open curve: no area to fill
+            ax.plot(*loop, color=color, zorder=zorder)
+    elif loops is not None and not inverted:
+        if loops:
+            ax.add_patch(patches.PathPatch(_with_holes(loops), **style))
+    elif loops is not None:
+        # the region minus the geometry: the frame counter-clockwise, the loops clockwise
+        frame = np.array(
+            [
+                [lower[0], upper[0], upper[0], lower[0]],
+                [lower[1], lower[1], upper[1], upper[1]],
+            ]
+        )
+        holes = [loop if _signed_area(loop) < 0 else loop[:, ::-1] for loop in loops]
+        ax.add_patch(patches.PathPatch(_with_holes([frame, *holes]), **style))
+    else:
+        xs, ys, inside = _sampled_mask(shape, lower, upper, resolution)
+        if inside.any():
+            ax.pcolormesh(
+                xs,
+                ys,
+                np.ma.masked_where(~inside, inside.astype(float)).T,
+                shading="nearest",
+                cmap=ListedColormap([color]),
+                alpha=opacity,
+                zorder=zorder,
+            )
+    return patches.Patch(
+        facecolor=to_rgba(color, opacity), edgecolor=color, label=label
+    )
+
+
+def plot_shape(
+    shape,
+    *,
+    x: float | None = None,
+    y: float | None = None,
+    z: float | None = None,
+    ax=None,
+    bounds=None,
+    grid=None,
+    nodes: bool = False,
+    normals: bool = False,
+    labels: bool = True,
+    show_bounds: bool | None = None,
+    colors=None,
+    opacity: float = 0.65,
+    resolution: int = 128,
+):
+    """Draw a 1-D or 2-D shape, or a slice through a 3-D one, with Matplotlib.
+
+    A 2-D shape is filled from its outlines (``outlines()``): an inverted shape as the region
+    ``bounds`` with the geometry cut out, a shape without outlines (a function object) as a
+    mask sampled on ``resolution`` points per axis. A 3-D shape is sliced at one of ``x``,
+    ``y`` or ``z`` and its section filled from its sampled outlines. A collection's objects get
+    one color each and a legend entry. A ``SimulationDomain`` is drawn as its objects inside its
+    outline, with its grid for ``grid=True``. A 1-D shape is drawn as its occupancy, 0 or 1.
+
+    Parameters
+    ----------
+    shape : shape, collection, SimulationDomain, dict or list
+        A simgeometry shape or ``GeometryCollection``, a ``SimulationDomain``, or a dict of
+        names to shapes or a list of shapes.
+    x, y, z : float, optional
+        Slice a 3-D shape at this coordinate; exactly one of them for a 3-D shape.
+    ax : matplotlib.axes.Axes, optional
+        The axes to draw into, e.g. over a field: their labels, title and aspect are kept.
+        Default: a new figure, with equal aspect and the axes labelled.
+    bounds : (lower, upper), optional
+        The region drawn: the frame of inverted shapes and the sampled masks. Default: the
+        shape's bounds (a domain's or a collection's), else the objects' extent.
+    grid : grid or bool, optional
+        Draw these grid lines (an mpiarray ``Grid``, or anything with ``get_grid_points()``);
+        ``True`` for a ``SimulationDomain``'s own grid. Default: none (also ``False``).
+    nodes : bool, optional
+        Mark the grid nodes, colored by whether they lie inside the geometry. Default: ``False``.
+    normals : bool, optional
+        Draw outward normals along the boundary (from ``to_mesh()``). Default: ``False``.
+    labels : bool, optional
+        A legend of a collection's objects. Default: ``True``.
+    show_bounds : bool, optional
+        Draw the bounds as a black frame. Default: ``True`` for a ``SimulationDomain``, else
+        ``False``.
+    colors : color, sequence of colors or dict of str to color, optional
+        The objects' colors, one for all, by position or by name. A collection's ``styles``
+        take precedence. Default: Matplotlib's color cycle.
+    opacity : float, optional
+        The opacity of the fills. Default: 0.65.
+    resolution : int, optional
+        Samples per axis for masks and section outlines. Default: 128.
+
+    Returns
+    -------
+    matplotlib.axes.Axes
+        The axes drawn into.
+
+    Raises
+    ------
+    ValueError
+        If a 3-D shape is not sliced, more than one coordinate is given, the slice axis does
+        not exist, or the grid's dimension differs from the shape's.
+
+    See Also
+    --------
+    plot_shape_3d : 3-D shapes as surfaces.
+    plot_domain : A domain as a technical drawing with its measurements.
+
+    Examples
+    --------
+    >>> plot_shape(Circle((0.5, 0.5), 0.25), grid=grid, nodes=True)
+    >>> plot_shape(Sphere((0, 0, 0), 1) - Sphere((0, 0, 0), 0.4), z=0.2)
+    >>> plot_shape(domain, grid=True)
+    """
+    import matplotlib.pyplot as plt
+
+    is_domain = hasattr(shape, "geometry") and hasattr(shape, "grid")
+    frame_bounds = (
+        (_host(shape.lower_bound), _host(shape.upper_bound)) if is_domain else None
+    )
+    shape, grid = _domain_parts(shape, grid)
+    if show_bounds is None:
+        show_bounds = is_domain
+    objects = _named(shape)
+    named = (
+        len(objects) > 1 or hasattr(shape, "named_objects") or isinstance(shape, dict)
+    )
+    ndim = getattr(shape, "ndim", None) or next(iter(objects.values())).ndim
+    probe = shape if hasattr(shape, "ndim") else next(iter(objects.values()))
+    selection = _selection(probe, x, y, z)
+    if ndim == 3 and not selection:
+        raise ValueError(
+            "a 3-D shape is drawn by plot_shape_3d, or sliced here with x=, y= or z="
+        )
+    if ndim not in (1, 2, 3):
+        raise ValueError(f"cannot draw a {ndim}-D shape")
+    lower, upper = frame_bounds or _extent(shape, objects, bounds)
+    grid_axes = None
+    if grid is not None:
+        if grid.ndim != ndim:
+            raise ValueError(
+                f"the grid is {grid.ndim}-D and the geometry {ndim}-D; they must match"
+            )
+        grid_axes = [_host(axis) for axis in grid.get_grid_points()]
+    names = list(AXES[:ndim])
+    if selection:
+        ((name, value),) = selection.items()
+        axis = names.index(name)
+        names.pop(axis)
+        keep = [i for i in range(3) if i != axis]
+        lower, upper = lower[keep], upper[keep]
+        if grid_axes is not None:
+            grid_axes.pop(axis)
+        objects = {key: obj.slice(**selection) for key, obj in objects.items()}
+    fresh = ax is None
+    ax = ax if ax is not None else plt.subplots()[1]
+    color_list = _object_colors(
+        list(objects), colors, dict(getattr(shape, "styles", None) or {})
+    )
+    if ndim == 1:
+        xs = np.linspace(lower[0], upper[0], resolution)
+        for (key, obj), color in zip(objects.items(), color_list):
+            inside = np.asarray(_host(obj.contains_points(xs[None, :])), dtype=bool)
+            ax.step(xs, inside.astype(float), where="mid", color=color, label=key)
+        ax.set_ylabel("occupancy")
+        if show_bounds:
+            for value in (lower[0], upper[0]):
+                ax.axvline(value, color="black", linewidth=1.0)
+        if grid_axes is not None:
+            for value in grid_axes[0]:
+                ax.axvline(value, color="gray", linewidth=0.4, alpha=0.5)
+        if labels and named:
+            ax.legend()
+        if fresh:
+            ax.set_xlabel(names[0])
+        return ax
+    handles = [
+        _fill(
+            ax,
+            obj,
+            lower,
+            upper,
+            color=color,
+            opacity=opacity,
+            resolution=resolution,
+            label=key,
+        )
+        for (key, obj), color in zip(objects.items(), color_list)
+    ]
+    if grid_axes is not None:
+        from matplotlib.collections import LineCollection
+
+        xs, ys = grid_axes
+        segments = [[(v, ys[0]), (v, ys[-1])] for v in xs]
+        segments += [[(xs[0], v), (xs[-1], v)] for v in ys]
+        ax.add_collection(
+            LineCollection(
+                segments, colors="gray", linewidths=0.4, alpha=0.6, zorder=1.5
+            )
+        )
+        if nodes:
+            xx, yy = np.meshgrid(xs, ys, indexing="ij")
+            points = np.array([xx.ravel(), yy.ravel()])
+            inside = np.zeros(points.shape[1], dtype=bool)
+            for obj in objects.values():
+                inside |= np.asarray(_host(obj.contains_points(points)), dtype=bool)
+            ax.scatter(*points, c=inside, cmap="coolwarm", s=5, zorder=4)
+    elif nodes:
+        raise ValueError("nodes=True needs a grid")
+    if normals:
+        for obj in objects.values():
+            if hasattr(obj, "to_mesh"):
+                mesh = obj.to_mesh(resolution=resolution)
+                stride = max(1, len(mesh.cells) // 48)
+                ax.quiver(
+                    *_host(mesh.centres)[::stride].T,
+                    *_host(mesh.normals)[::stride].T,
+                    angles="xy",
+                    zorder=5,
+                )
+    if show_bounds:
+        ax.plot(
+            [lower[0], upper[0], upper[0], lower[0], lower[0]],
+            [lower[1], lower[1], upper[1], upper[1], lower[1]],
+            color="black",
+            linewidth=1.0,
+            zorder=3.5,
+        )
+    if labels and named and handles:
+        ax.legend(handles=handles)
+    ax.autoscale_view()
+    if fresh:
+        ax.set_aspect("equal")
+        ax.set_xlabel(names[0])
+        ax.set_ylabel(names[1])
+        if selection:
+            ax.set_title(", ".join(f"{k} = {v:g}" for k, v in selection.items()))
+    return ax
+
+
+def _clip_triangles(vertices, faces, origin, normal):
+    """The triangles clipped to the half-space in front of a plane, without caps."""
+    origin, normal = _host(origin), _host(normal)
+    if (
+        origin.shape != (3,)
+        or normal.shape != (3,)
+        or not np.all(np.isfinite([origin, normal]))
+        or np.linalg.norm(normal) == 0
+    ):
+        raise ValueError("a clip plane needs a finite 3-D origin and a nonzero normal")
+    triangles = []
+    for triangle in vertices[faces]:
+        polygon = []
+        for a, b in zip(triangle, np.roll(triangle, -1, axis=0)):
+            da, db = np.dot(a - origin, normal), np.dot(b - origin, normal)
+            if da >= 0:
+                polygon.append(a)
+            if (da >= 0) != (db >= 0):
+                polygon.append(a + da / (da - db) * (b - a))
+        for i in range(1, len(polygon) - 1):
+            triangles.append([polygon[0], polygon[i], polygon[i + 1]])
+    vertices = np.asarray(triangles, dtype=float).reshape(-1, 3)
+    return vertices, np.arange(len(vertices)).reshape(-1, 3)
+
+
+def _polydata(vertices, faces):
+    from .pyvista_plots import _pv
+
+    faces = np.asarray(faces, dtype=int)
+    return _pv().PolyData(
+        np.asarray(vertices, float),
+        np.column_stack((np.full(len(faces), faces.shape[1]), faces)).ravel(),
+    )
+
+
+def _segments(segments):
+    """A ``pyvista.PolyData`` of line segments, ``(n, 2, 3)``."""
+    from .pyvista_plots import _pv
+
+    segments = np.asarray(segments, dtype=float).reshape(-1, 2, 3)
+    count = len(segments)
+    lines = np.column_stack(
+        (np.full(count, 2), np.arange(0, 2 * count, 2), np.arange(1, 2 * count, 2))
+    )
+    return _pv().PolyData(segments.reshape(-1, 3), lines=lines.ravel())
+
+
+def _grid_segments_3d(grid):
+    from itertools import product
+
+    axes = [_host(axis) for axis in grid.get_grid_points()]
+    lower = [axis[0] for axis in axes]
+    upper = [axis[-1] for axis in axes]
+    segments = []
+    for axis in range(3):
+        other = [i for i in range(3) if i != axis]
+        for values in product(*(axes[i] for i in other)):
+            a, b = np.zeros(3), np.zeros(3)
+            a[other], b[other] = values, values
+            a[axis], b[axis] = lower[axis], upper[axis]
+            segments.append([a, b])
+    return np.asarray(segments)
+
+
+def plot_shape_3d(
+    shape,
+    *,
+    plotter=None,
+    resolution: int = 48,
+    bounds=None,
+    opacity: float = 0.65,
+    wireframe: bool = False,
+    normals: bool = False,
+    labels: bool = True,
+    colors=None,
+    color_by: str | None = "name",
+    t: float = 0.0,
+    grid=None,
+    nodes: bool = False,
+    show_bounds: bool = True,
+    clip=None,
+    points=None,
+    vectors=None,
+    point_size: float = 8,
+):
+    """Draw a 3-D shape, a collection or a domain as surfaces in a PyVista scene.
+
+    Each object is triangulated with ``to_mesh(resolution=...)`` and drawn with
+    :func:`~plasma_plots.pyvista_plots.pyvista_surfaces`, one color and legend entry per object
+    of a collection. The surfaces are sampled: raise ``resolution`` before reading small
+    features off them.
+
+    Parameters
+    ----------
+    shape : shape, collection, SimulationDomain, dict or list
+        A simgeometry 3-D shape or ``GeometryCollection``, a ``SimulationDomain``, or a dict of
+        names to shapes or a list of shapes.
+    plotter : pyvista.Plotter, optional
+        Draw into this scene. Default: a new one.
+    resolution : int, optional
+        Samples per axis of the triangulation. Default: 48.
+    bounds : (lower, upper), optional
+        The region drawn; an inverted object is closed off by it. Default: the shape's bounds.
+    opacity : float, optional
+        The opacity of the surfaces. Default: 0.65.
+    wireframe : bool, optional
+        Draw the triangles' edges instead of the surfaces. Default: ``False``.
+    normals : bool, optional
+        Arrows along the outward normals at about 64 triangles per object. Default: ``False``.
+    labels : bool, optional
+        A legend of the objects. Default: ``True``.
+    colors : color, sequence of colors or dict of str to color, optional
+        The objects' colors, one for all, by position or by name. A collection's ``styles``
+        take precedence. Default: Matplotlib's color cycle.
+    color_by : {"name", "voltage", None}, optional
+        ``"voltage"`` colors the conductors of a collection by their voltage at time ``t``, on
+        one scale (objects without a voltage are NaN); ``None`` draws every object in one
+        color. Default: ``"name"``.
+    t : float, optional
+        The time of the voltages for ``color_by="voltage"``. Default: 0.
+    grid : grid or bool, optional
+        Draw these grid lines (a 3-D ``Grid``); ``True`` for a ``SimulationDomain``'s grid.
+        Default: none.
+    nodes : bool, optional
+        Mark the grid nodes. Default: ``False``.
+    show_bounds : bool, optional
+        Axes with ticks around ``bounds``. Default: ``True``.
+    clip : bool or (origin, normal), optional
+        ``(origin, normal)`` keeps the half-space the normal points into, without caps;
+        ``True`` adds an interactive clipping plane. Default: none.
+    points : array or dict of str to array, optional
+        Point sets drawn over the surfaces, e.g. samples or crossings: ``(3, n)`` or ``(n, 3)``
+        arrays, a dict's keys their labels (see
+        :func:`~plasma_plots.pyvista_plots.pyvista_points`). Default: none.
+    vectors : array or dict of str to array, optional
+        An arrow at each point, in the layout of ``points``; the longest is 5 % of the view.
+        Default: none.
+    point_size : float or dict of str to float, optional
+        The size of the points in pixels, one for all or by label. Default: 8.
+
+    Returns
+    -------
+    pyvista.Plotter
+        The scene, not shown yet: call ``.show()``.
+
+    Raises
+    ------
+    ValueError
+        If the shape is not 3-D, ``color_by`` is unknown or ``"voltage"`` without voltages, the
+        grid is not 3-D, or the clip plane is degenerate.
+
+    See Also
+    --------
+    plot_shape : 2-D shapes and slices with Matplotlib.
+    plot_section_3d : A slice in 3-D, with its plane.
+
+    Examples
+    --------
+    >>> plot_shape_3d(
+    ...     Sphere((0, 0, 0), 1) - Sphere((0, 0, 0), 0.4),
+    ...     clip=((0, 0, 0), (0, 1, 0)),
+    ... ).show()
+    >>> plot_shape_3d(domain, color_by="voltage", t=1e-6).show()
+    """
+    from matplotlib.colors import to_rgb
+
+    from .pyvista_plots import _plotter, pyvista_points, pyvista_surfaces
+
+    shape, grid = _domain_parts(shape, grid)
+    objects = _named(shape)
+    ndim = getattr(shape, "ndim", None) or next(iter(objects.values())).ndim
+    if ndim != 3:
+        raise ValueError(f"plot_shape_3d draws 3-D shapes; this one is {ndim}-D")
+    labels = labels and _has_names(shape)
+    if color_by not in (None, "name", "voltage"):
+        raise ValueError(f"color_by is 'name', 'voltage' or None; got {color_by!r}")
+    if color_by == "voltage" and not getattr(shape, "conductors", None):
+        raise ValueError("color_by='voltage' needs a collection with voltages")
+    if grid is not None and grid.ndim != 3:
+        raise ValueError(f"a 3-D view needs a 3-D grid; this one is {grid.ndim}-D")
+    lower, upper = _extent(shape, objects, bounds)
+    styles = dict(getattr(shape, "styles", None) or {})
+    color_list = _object_colors(list(objects), colors, styles, color_by or "")
+    voltages = shape.voltages_at(t) if color_by == "voltage" else {}
+    plotter = _plotter(plotter)
+    span = float(np.max(upper - lower))
+    surfaces, surface_colors, surface_opacity = {}, {}, {}
+    for (name, obj), color in zip(objects.items(), color_list):
+        inverted = bool(getattr(obj, "inverted", False))
+        mesh = obj.to_mesh(
+            resolution=resolution,
+            bounds=(lower, upper) if (bounds is not None or inverted) else None,
+        )
+        vertices, faces = _host(mesh.vertices), np.asarray(mesh.cells, dtype=int)
+        if clip is not None and clip is not False and clip is not True:
+            vertices, faces = _clip_triangles(vertices, faces, *clip)
+        if not len(faces):
+            continue
+        data = _polydata(vertices, faces)
+        alpha = styles.get(name, {}).get(
+            "opacity", styles.get(name, {}).get("alpha", opacity)
+        )
+        if color_by == "voltage":
+            data.point_data["voltage"] = np.full(
+                data.n_points, voltages.get(name, np.nan)
+            )
+        if clip is True or wireframe:
+            add = plotter.add_mesh_clip_plane if clip is True else plotter.add_mesh
+            add(
+                data,
+                color=None if color_by == "voltage" else to_rgb(color),
+                scalars="voltage" if color_by == "voltage" else None,
+                opacity=alpha,
+                style="wireframe" if wireframe else "surface",
+                label=name if labels else None,
+            )
+        else:
+            surfaces[name] = data
+            surface_colors[name] = to_rgb(color)
+            surface_opacity[name] = alpha
+        if normals and len(mesh.cells):
+            stride = max(1, len(mesh.cells) // 64)
+            plotter.add_arrows(
+                _host(mesh.centres)[::stride],
+                _host(mesh.normals)[::stride],
+                mag=0.05 * span,
+                color="tab:red",
+            )
+    if surfaces:
+        pyvista_surfaces(
+            surfaces,
+            colors=None if color_by == "voltage" else surface_colors,
+            opacity=surface_opacity,
+            scalars="voltage" if color_by == "voltage" else None,
+            legend=labels,
+            plotter=plotter,
+        )
+    elif labels and (clip is True or wireframe) and len(objects) > 1:
+        plotter.add_legend()
+    if show_bounds:
+        plotter.show_bounds(bounds=np.array([lower, upper]).T.ravel())
+    if grid is not None:
+        plotter.add_mesh(_segments(_grid_segments_3d(grid)), color="gray", line_width=1)
+        if nodes:
+            plotter.add_points(_host(grid.node_points()).T, point_size=4)
+    elif nodes:
+        raise ValueError("nodes=True needs a grid")
+    if points is not None:
+        pyvista_points(
+            points,
+            vectors=vectors,
+            vector_scale=0.05 * span,
+            size=point_size,
+            legend=labels,
+            plotter=plotter,
+        )
+    return plotter
+
+
+def _closed(loop) -> bool:
+    """Whether a sampled loop returns to its start (its last gap is no longer than its steps)."""
+    steps = np.linalg.norm(np.diff(loop, axis=1), axis=0)
+    gap = np.linalg.norm(loop[:, -1] - loop[:, 0])
+    return loop.shape[1] > 2 and gap <= 2.0 * float(steps.max(initial=0.0))
+
+
+def plot_section_3d(
+    section,
+    *,
+    plotter=None,
+    resolution: int = 48,
+    outline_resolution: int = 160,
+    bounds=None,
+    opacity: float = 0.3,
+    plane_color="tab:orange",
+    plane_opacity: float = 0.3,
+    outline_color="black",
+    outline_width: float = 4.0,
+    **options,
+):
+    """Draw a plane section of a 3-D shape in 3-D: the shape, the cutting plane and the outline.
+
+    The shape (``section.source``) is drawn translucently with :func:`plot_shape_3d`, the plane
+    as a rectangle over the shape's bounds projected onto it, and the section's outline
+    (``section.outlines(world=True)``) as lines on the plane.
+
+    Parameters
+    ----------
+    section : simgeometry section
+        ``shape.slice(...)`` of a 3-D shape, an oblique plane included.
+    plotter : pyvista.Plotter, optional
+        Draw into this scene. Default: a new one.
+    resolution : int, optional
+        Samples per axis of the shape's triangulation. Default: 48.
+    outline_resolution : int, optional
+        Samples per axis of the section's outline. Default: 160.
+    bounds : (lower, upper), optional
+        The region drawn and covered by the plane. Default: the shape's bounds.
+    opacity : float, optional
+        The opacity of the shape. Default: 0.3.
+    plane_color : color, optional
+        The plane's color. Default: orange.
+    plane_opacity : float, optional
+        The plane's opacity. Default: 0.3.
+    outline_color : color, optional
+        The outline's color. Default: black.
+    outline_width : float, optional
+        The outline's width in pixels. Default: 4.
+    **options
+        Further options of :func:`plot_shape_3d`.
+
+    Returns
+    -------
+    pyvista.Plotter
+        The scene, not shown yet.
+
+    Raises
+    ------
+    ValueError
+        If ``section`` is not a plane section of a 3-D shape.
+
+    Examples
+    --------
+    >>> shell = Sphere((0, 0, 0), 1) - Sphere((0, 0, 0), 0.4)
+    >>> plot_section_3d(shell.slice(origin=(0, 0, 0.2), normal=(0, 1, 1))).show()
+    """
+    from itertools import product
+
+    from matplotlib.colors import to_rgb
+
+    from .pyvista_plots import _pv
+
+    source = getattr(section, "source", None)
+    if source is None or section.ndim != 2 or source.ndim != 3:
+        raise ValueError("plot_section_3d needs a plane section of a 3-D shape")
+    lower, upper = _extent(source, {}, bounds)
+    box = np.array(list(product(*zip(lower, upper))), float).T
+    origin, basis = _host(section.origin), _host(section.basis)
+    local = basis.T @ (box - origin[:, None])
+    (u0, v0), (u1, v1) = local.min(axis=1), local.max(axis=1)
+    plane = _host(section.to_world(np.array([[u0, u1, u1, u0], [v0, v0, v1, v1]]))).T
+    plotter = plot_shape_3d(
+        source,
+        plotter=plotter,
+        resolution=resolution,
+        bounds=bounds,
+        opacity=opacity,
+        **options,
+    )
+    plotter.add_mesh(
+        _pv().PolyData(plane, faces=[4, 0, 1, 2, 3]),
+        color=to_rgb(plane_color),
+        opacity=plane_opacity,
+        name="section plane",
+    )
+    loops = [
+        _host(loop)
+        for loop in section.outlines(
+            resolution=outline_resolution,
+            bounds=None if bounds is None else ((u0, v0), (u1, v1)),
+            world=True,
+        )
+    ]
+    if loops:
+        segments = []
+        for loop in loops:
+            ends = np.roll(loop, -1, axis=1) if _closed(loop) else loop[:, 1:]
+            starts = loop if _closed(loop) else loop[:, :-1]
+            segments.append(np.stack([starts.T, ends.T], axis=1))
+        plotter.add_mesh(
+            _segments(np.concatenate(segments)),
+            color=to_rgb(outline_color),
+            line_width=outline_width,
+            name="section outline",
+        )
+    return plotter
+
+
+def plot_grid(grid, *, ax=None, plotter=None, nodes: bool = False, color="gray"):
+    """Draw the lines of a 2-D grid with Matplotlib, or of a 3-D one in a PyVista scene.
+
+    Parameters
+    ----------
+    grid : grid
+        An mpiarray ``Grid``, or anything with ``ndim``, ``get_grid_points()`` and
+        ``node_points()``.
+    ax : matplotlib.axes.Axes, optional
+        The axes of a 1-D or 2-D grid. Default: a new figure.
+    plotter : pyvista.Plotter, optional
+        The scene of a 3-D grid. Default: a new one.
+    nodes : bool, optional
+        Mark the nodes. Default: ``False``.
+    color : color, optional
+        The color of the lines. Default: grey.
+
+    Returns
+    -------
+    matplotlib.axes.Axes or pyvista.Plotter
+        The axes (1-D, 2-D) or the scene (3-D).
+
+    Examples
+    --------
+    >>> plot_grid(Grid(2, (0, 0), (1, 1), (9, 9)), nodes=True)
+    """
+    axes = [_host(axis) for axis in grid.get_grid_points()]
+    if grid.ndim == 3:
+        from .pyvista_plots import _plotter
+
+        plotter = _plotter(plotter)
+        plotter.add_mesh(_segments(_grid_segments_3d(grid)), color=color, line_width=1)
+        if nodes:
+            plotter.add_points(_host(grid.node_points()).T, point_size=4)
+        plotter.show_bounds()
+        return plotter
+    import matplotlib.pyplot as plt
+
+    ax = ax if ax is not None else plt.subplots()[1]
+    if grid.ndim == 1:
+        for value in axes[0]:
+            ax.axvline(value, color=color, linewidth=0.6)
+        if nodes:
+            ax.scatter(axes[0], np.zeros_like(axes[0]), s=8, color="black")
+        ax.set_yticks([])
+    else:
+        xs, ys = axes
+        for value in xs:
+            ax.plot([value, value], [ys[0], ys[-1]], color=color, linewidth=0.6)
+        for value in ys:
+            ax.plot([xs[0], xs[-1]], [value, value], color=color, linewidth=0.6)
+        if nodes:
+            xx, yy = np.meshgrid(xs, ys, indexing="ij")
+            ax.scatter(xx.ravel(), yy.ravel(), s=6, color="black", zorder=3)
+        ax.set_aspect("equal")
+        ax.set_ylabel("y")
+    ax.set_xlabel("x")
+    return ax
+
+
+def _rank_colors(size: int) -> list:
+    """One color per rank: tab10 up to 10 ranks, tab20 up to 20, else turbo."""
+    from matplotlib import colormaps
+
+    if size <= 10:
+        return [tuple(colormaps["tab10"](i)[:3]) for i in range(size)]
+    if size <= 20:
+        return [tuple(colormaps["tab20"](i)[:3]) for i in range(size)]
+    return [tuple(colormaps["turbo"](i / (size - 1))[:3]) for i in range(size)]
+
+
+def plot_decomposition(
+    decomposition,
+    lower_bound,
+    upper_bound,
+    num_gridpoints,
+    *,
+    shape=None,
+    ax=None,
+    plotter=None,
+    opacity: float | None = None,
+    shape_opacity: float = 1.0,
+    resolution: int = 48,
+    labels: bool = True,
+    legend: bool | None = None,
+):
+    """Draw the subdomains of a domain decomposition: one box or rectangle per rank.
+
+    A 2-D decomposition is drawn with Matplotlib, each rectangle filled in its rank's color and
+    labelled with its rank; a 3-D one as translucent boxes in a PyVista scene, with a legend of
+    the ranks up to 16 ranks and a ``rank`` color scale above. Nothing is communicated: the
+    boxes come from ``decomposition.subdomain_boxes``, so a ``DomainDecomposition.preview`` of a
+    parallel run draws its split on one process.
+
+    Parameters
+    ----------
+    decomposition : DomainDecomposition
+        An mpiarray ``DomainDecomposition``, or anything with ``ndim`` and
+        ``subdomain_boxes(lower_bound, upper_bound, num_gridpoints)``.
+    lower_bound, upper_bound : sequence of float
+        The corners of the domain.
+    num_gridpoints : sequence of int
+        The grid points per axis.
+    shape : shape or collection, optional
+        Geometry drawn inside the subdomains: outlines in 2-D, grey surfaces in 3-D. Default:
+        none.
+    ax : matplotlib.axes.Axes, optional
+        The axes of a 2-D decomposition. Default: a new figure.
+    plotter : pyvista.Plotter, optional
+        The scene of a 3-D decomposition. Default: a new one.
+    opacity : float, optional
+        The opacity of the subdomains. Default: 0.35 in 2-D, 0.25 in 3-D.
+    shape_opacity : float, optional
+        The opacity of ``shape`` in 3-D. Default: 1.
+    resolution : int, optional
+        Samples per axis of ``shape``'s triangulation in 3-D. Default: 48.
+    labels : bool, optional
+        Write the rank in each rectangle (2-D). Default: ``True``.
+    legend : bool, optional
+        A legend of the ranks (3-D). Default: up to 16 ranks.
+
+    Returns
+    -------
+    matplotlib.axes.Axes or pyvista.Plotter
+        The axes (2-D) or the scene (3-D).
+
+    Raises
+    ------
+    ValueError
+        If the decomposition is neither 2-D nor 3-D, or ``shape`` has another dimension.
+
+    Examples
+    --------
+    >>> plot_decomposition(
+    ...     DomainDecomposition.preview(8, ndim=3),
+    ...     (0, 0, 0),
+    ...     (2, 1, 1),
+    ...     (17, 9, 9),
+    ... )
+    """
+    boxes = decomposition.subdomain_boxes(lower_bound, upper_bound, num_gridpoints)
+    colors = _rank_colors(len(boxes))
+    lower, upper = _host(lower_bound), _host(upper_bound)
+    if shape is not None and shape.ndim != decomposition.ndim:
+        raise ValueError(
+            f"the shape is {shape.ndim}-D and the decomposition {decomposition.ndim}-D"
+        )
+    if decomposition.ndim == 2:
+        import matplotlib.pyplot as plt
+        from matplotlib.patches import Rectangle
+
+        ax = ax if ax is not None else plt.subplots(layout="constrained")[1]
+        alpha = 0.35 if opacity is None else opacity
+        for rank, ((x0, y0), (x1, y1)) in enumerate(boxes):
+            ax.add_patch(
+                Rectangle(
+                    (x0, y0),
+                    x1 - x0,
+                    y1 - y0,
+                    facecolor=(*colors[rank], alpha),
+                    edgecolor=colors[rank],
+                    linewidth=1.5,
+                )
+            )
+            if labels:
+                ax.text(
+                    (x0 + x1) / 2,
+                    (y0 + y1) / 2,
+                    f"rank {rank}",
+                    ha="center",
+                    va="center",
+                    fontsize="small",
+                )
+        if shape is not None:
+            for obj in _named(shape).values():
+                closed = getattr(obj, "closed", True)
+                for loop in _exact_loops(obj) or []:
+                    if closed:
+                        loop = np.concatenate([loop, loop[:, :1]], axis=1)
+                    ax.plot(*loop, color="black", linewidth=1.2)
+        ax.set_xlim(lower[0], upper[0])
+        ax.set_ylim(lower[1], upper[1])
+        ax.set_aspect("equal")
+        ax.set_xlabel("x")
+        ax.set_ylabel("y")
+        return ax
+    if decomposition.ndim != 3:
+        raise ValueError(
+            f"plot_decomposition draws 2-D and 3-D decompositions, not {decomposition.ndim}-D"
+        )
+    from .pyvista_plots import _plotter, _pv, pyvista_surfaces
+
+    pv = _pv()
+    if legend is None:
+        legend = len(boxes) <= _MAX_LEGEND_RANKS
+    meshes = {}
+    for rank, (box_lower, box_upper) in enumerate(boxes):
+        box = pv.Box(
+            bounds=(
+                box_lower[0],
+                box_upper[0],
+                box_lower[1],
+                box_upper[1],
+                box_lower[2],
+                box_upper[2],
+            ),
+            quads=True,
+        )
+        box.point_data["rank"] = np.full(box.n_points, rank)
+        meshes[f"rank {rank}"] = box
+    plotter = _plotter(plotter)
+    pyvista_surfaces(
+        meshes,
+        colors=colors if legend else None,
+        scalars=None if legend else "rank",
+        cmap="turbo",
+        opacity=0.25 if opacity is None else opacity,
+        show_edges=True,
+        legend=legend,
+        plotter=plotter,
+    )
+    if shape is not None:
+        shapes = {
+            name: obj.to_mesh(
+                resolution=resolution,
+                bounds=(lower, upper) if getattr(obj, "inverted", False) else None,
+            )
+            for name, obj in _named(shape).items()
+        }
+        pyvista_surfaces(
+            shapes,
+            colors=["0.55"] * len(shapes),
+            opacity=shape_opacity,
+            legend=False,
+            plotter=plotter,
+        )
+    plotter.show_bounds(
+        bounds=np.array([lower, upper]).T.ravel(),
+        location="outer",
+        xtitle="x",
+        ytitle="y",
+        ztitle="z",
+        n_xlabels=3,
+        n_ylabels=3,
+        n_zlabels=3,
+        fmt="%.2g",
+    )
+    # x to the right, y into the picture and z up, so rank 0 is in front
+    plotter.view_vector((1.0, -1.0, 1.0))
+    plotter.reset_camera()
+    plotter.camera.zoom(0.9)
+    if legend and plotter.legend is not None:
+        plotter.legend.SetPosition(0.82, 0.70)  # clear of the boxes
+    return plotter
+
+
+def _crossing_parts(edges):
+    """``(objects, spacing, solid_nodes)`` of ``CutEdges`` or ``BracketedEdgeGeometry``."""
+    if hasattr(edges, "grid"):  # CutEdges: every hit, with its grid and geometry
+        spacing = _host(edges.grid.grid_spacing)
+
+        def solid():
+            inside = np.asarray(_host(edges.geometry.node_mask(edges.grid)), bool)
+            return _host(edges.grid.node_points())[:, inside.ravel()]
+
+        return _named(edges.geometry), spacing, solid
+    objects = list(edges.objects)  # BracketedEdgeGeometry: the solver's fast path
+    ndim = edges.nodes.shape[0]
+
+    def solid():
+        return _host(edges.nodes).reshape(ndim, -1)[
+            :, np.asarray(edges.solid, bool).ravel()
+        ]
+
+    named = _named(objects[0] if len(objects) == 1 else objects)
+    return named, _host(edges.spacing), solid
+
+
+def plot_crossings(
+    edges,
+    *,
+    x: float | None = None,
+    y: float | None = None,
+    z: float | None = None,
+    normals: bool = False,
+    nodes: bool = False,
+    surface: bool = True,
+    ax=None,
+    plotter=None,
+    resolution: int = 48,
+    bounds=None,
+    opacity: float = 0.25,
+    labels: bool = True,
+    point_size: float | None = None,
+    normal_length: float | None = None,
+):
+    """Draw where the grid edges cross the geometry: the crossings, normals and solid nodes.
+
+    Crossings are black, outward normals red arrows of ``normal_length`` and the grid nodes
+    inside the geometry blue. A 3-D grid is drawn in a PyVista scene over the translucent
+    surfaces (:func:`plot_shape_3d`), or in one grid plane ``x=``, ``y=`` or ``z=`` with
+    Matplotlib; a 2-D grid with Matplotlib over the filled shapes (:func:`plot_shape`).
+
+    Parameters
+    ----------
+    edges : CutEdges or BracketedEdgeGeometry
+        simgeometry's ``cut_edges(...)`` (every hit) or ``bracketed_edge_geometry(...)`` (one
+        crossing per bracket): anything with ``points`` and ``normals``, ``(ndim, n)``.
+    x, y, z : float, optional
+        Draw only the crossings in this grid plane of a 3-D grid, with Matplotlib.
+    normals : bool, optional
+        Arrows along the outward normals. Default: ``False``.
+    nodes : bool, optional
+        Mark the grid nodes inside the geometry. Default: ``False``.
+    surface : bool, optional
+        Draw the geometry under the crossings. Default: ``True``.
+    ax : matplotlib.axes.Axes, optional
+        The axes of a 2-D view. Default: a new figure.
+    plotter : pyvista.Plotter, optional
+        The scene of a 3-D view. Default: a new one.
+    resolution : int, optional
+        Samples per axis of the geometry. Default: 48.
+    bounds : (lower, upper), optional
+        The region of the geometry. Default: its bounds.
+    opacity : float, optional
+        The opacity of the geometry. Default: 0.25.
+    labels : bool, optional
+        A legend of the geometry's objects. Default: ``True``.
+    point_size : float, optional
+        The size of the crossings: pixels in 3-D, points in 2-D. Default: 8 and 4.
+    normal_length : float, optional
+        The length of the normal arrows. Default: half the smallest grid spacing, at most
+        5 % of the extent of the crossings.
+
+    Returns
+    -------
+    matplotlib.axes.Axes or pyvista.Plotter
+        The axes (2-D or a grid plane) or the scene (3-D).
+
+    Raises
+    ------
+    ValueError
+        If more than one grid plane is selected, or a plane of a 2-D grid.
+
+    Examples
+    --------
+    >>> edges = shape.cut_edges(grid)
+    >>> plot_crossings(edges, normals=True, nodes=True).show()
+    >>> plot_crossings(edges, z=0.5)
+    """
+    objects, spacing, solid = _crossing_parts(edges)
+    points, normal_vectors = _host(edges.points), _host(edges.normals)
+    ndim = points.shape[0]
+    selection = {k: v for k, v in zip(AXES, (x, y, z)) if v is not None}
+    if len(selection) > 1 or (selection and ndim != 3):
+        raise ValueError("select at most one grid plane, and only of a 3-D grid")
+    if normal_length is None:
+        finite_points = points[:, np.all(np.isfinite(points), axis=0)]
+        extent = np.ptp(finite_points, axis=1).max() if finite_points.size else 0.0
+        normal_length = min(0.5 * float(spacing.min()), 0.05 * float(extent) or np.inf)
+    length = normal_length
+    finite = np.all(np.isfinite(normal_vectors), axis=0)
+    inside = solid() if nodes else np.empty((ndim, 0))
+    if ndim == 3 and not selection:
+        from .pyvista_plots import _plotter, pyvista_points
+
+        if surface:
+            plotter = plot_shape_3d(
+                objects,
+                plotter=plotter,
+                resolution=resolution,
+                bounds=bounds,
+                opacity=opacity,
+                labels=labels,
+                show_bounds=False,
+            )
+        plotter = _plotter(plotter)
+        sets, set_colors, sizes = {}, [], []
+        if nodes and inside.shape[1]:
+            sets["solid nodes"] = inside
+            set_colors.append("tab:blue")
+            sizes.append(10 if point_size is None else 1.25 * point_size)
+        if points.shape[1]:
+            sets["crossings"] = points
+            set_colors.append("black")
+            sizes.append(8 if point_size is None else point_size)
+        if sets:
+            pyvista_points(
+                sets, colors=set_colors, size=sizes, legend=labels, plotter=plotter
+            )
+        if normals and finite.any():
+            plotter.add_arrows(
+                points[:, finite].T,
+                normal_vectors[:, finite].T,
+                mag=length,
+                color="tab:red",
+                name="normals",
+            )
+        return plotter
+    import matplotlib.pyplot as plt
+
+    axes = list(range(ndim))
+    keep = np.ones(points.shape[1], dtype=bool)
+    keep_nodes = np.ones(inside.shape[1], dtype=bool)
+    if selection:
+        ((name, value),) = selection.items()
+        axis = AXES.index(name)
+        axes.remove(axis)
+        tolerance = 1e-7 * float(spacing[axis])
+        keep = np.isclose(points[axis], value, atol=tolerance, rtol=0)
+        keep_nodes = np.isclose(inside[axis], value, atol=tolerance, rtol=0)
+    fresh = ax is None
+    ax = ax if ax is not None else plt.subplots()[1]
+    if fresh and selection:
+        ax.set_title(", ".join(f"{k} = {v:g}" for k, v in selection.items()))
+    if surface and ndim >= 2:
+        plot_shape(
+            objects,
+            ax=ax,
+            bounds=bounds,
+            opacity=opacity,
+            labels=labels,
+            resolution=max(resolution, 128),
+            **selection,
+        )
+    size = (4 if point_size is None else point_size) ** 2
+    if ndim == 1:
+        ax.scatter(points[0, keep], np.zeros(keep.sum()), s=size, color="black")
+    else:
+        if nodes:
+            ax.scatter(
+                *inside[axes][:, keep_nodes], s=size, color="tab:blue", alpha=0.5
+            )
+        ax.scatter(*points[axes][:, keep], s=size, color="black", zorder=4)
+        if normals:
+            shown = keep & finite
+            ax.quiver(
+                *points[axes][:, shown],
+                *normal_vectors[axes][:, shown],
+                color="tab:red",
+                angles="xy",
+                scale_units="xy",
+                scale=1.0 / length,
+                zorder=5,
+            )
+        ax.set_aspect("equal")
+        ax.set_ylabel(AXES[axes[1]])
+    ax.set_xlabel(AXES[axes[0]])
+    return ax
+
+
+def show(obj, **options):
+    """Draw a simgeometry or mpiarray object with the view that fits it.
+
+    - a decomposition (``subdomain_boxes``): :func:`plot_decomposition`, with
+      ``lower_bound``, ``upper_bound`` and ``num_gridpoints`` in ``options``;
+    - cut edges (``points`` and ``normals``): :func:`plot_crossings`;
+    - a grid (``get_grid_points`` and no ``contains_points``): :func:`plot_grid`;
+    - a 3-D shape, collection or domain without ``x=``, ``y=`` or ``z=``:
+      :func:`plot_shape_3d`;
+    - any other shape, a section, a collection or a domain: :func:`plot_shape`.
+
+    Parameters
+    ----------
+    obj : object
+        The object to draw.
+    **options
+        The options of the chosen view.
+
+    Returns
+    -------
+    matplotlib.axes.Axes or pyvista.Plotter
+        What the chosen view returns: call ``.show()`` on a PyVista scene.
+
+    Raises
+    ------
+    TypeError
+        If ``obj`` fits none of the views.
+
+    Examples
+    --------
+    >>> show(Sphere((0, 0, 0), 1)).show()
+    >>> show(Sphere((0, 0, 0), 1), z=0.5)
+    >>> show(domain, grid=True)
+    """
+    if hasattr(obj, "subdomain_boxes"):
+        return plot_decomposition(obj, **options)
+    if hasattr(obj, "points") and hasattr(obj, "normals"):
+        return plot_crossings(obj, **options)
+    if hasattr(obj, "get_grid_points") and not hasattr(obj, "contains_points"):
+        return plot_grid(obj, **options)
+    target = getattr(obj, "geometry", obj) if hasattr(obj, "grid") else obj
+    ndim = getattr(target, "ndim", None)
+    if ndim is None and isinstance(target, (dict, list, tuple)) and target:
+        first = next(iter(target.values())) if isinstance(target, dict) else target[0]
+        ndim = getattr(first, "ndim", None)
+    if ndim is None:
+        raise TypeError(f"cannot draw a {type(obj).__name__}: it is no geometry")
+    sliced = any(options.get(axis) is not None for axis in AXES)
+    if ndim == 3 and not sliced:
+        return plot_shape_3d(obj, **options)
+    return plot_shape(obj, **options)

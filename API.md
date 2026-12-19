@@ -33,6 +33,10 @@ at https://max-models.github.io/plasma-plots.
   `plasma_plots.from_boundary(boundary)` evaluates a ConStellaration `SurfaceRZFourier` over
   `rho=[1]`, `theta`, `zeta` (attrs `minor_radius`, `major_radius`);
   `coils.plasma.plot.coils_3d(color_by=, surface=)` draws them.
+- **takeout.** `plasma_plots.from_takeout(ds_or_path)` reads the max-models output format, field
+  maps and beam markers (recognised by `Conventions`; `.plasma` does it too); a run has
+  `run.plasma.plot.overview()` (and `.density()`, `.fields()`, `.scalars()`), and
+  `run.plasma.data.markers()` brings marker samples into the marker layout.
 - **Return values.** Plots return a `PlotResult` (`.fig`, `.ax`, `.artists`, `.fit_results`,
   `.data`, `.save(path)`, `.show()`, `.to_plotly()`, `.to_tikz()`); Matplotlib animations a
   `FuncAnimation`;
@@ -122,7 +126,7 @@ Plots of one array, as array.plasma.plot.<kind>(...).
 - `array.plasma.plot.dispersion(*, dim=None, detrend=True, branches=None, log=True, dynamic_range=6.0, kmin=None, kmax=None, omega_max=None, vmin=None, vmax=None, cmap=None, ax=None, title=None, frequencies=None, points=None, fits=(), backend=None)`: Plot the space-time power spectrum of this (t, dim) field as a dispersion relation.
   - e.g. `E.plasma.plot.dispersion(dim="eta1", branches={"Bohm-Gross": lambda k: np.sqrt(1 + 3 * k**2)})`
   - e.g. `spectrum = E.plasma.analysis.dispersion(dim="eta1")  # or pass the spectrum itself`
-- `array.plasma.plot.power_spectrum(*, dims=None, detrend=True, window=None, peaks=None, band=None, frequencies=None, logy=True, omega_max=None, ax=None, title=None, backend=None, **selection)`: Plot the power per frequency bin, averaged over dims.
+- `array.plasma.plot.power_spectrum(*, dims=None, detrend=True, window=None, peaks=None, band=None, frequencies=None, logy=True, omega_max=None, ordinary=False, ax=None, title=None, backend=None, **selection)`: Plot the power per frequency bin, averaged over dims.
   - e.g. `band = phi.plasma.analysis.filter_time(dims=("eta1", "eta2", "eta3"))`
   - e.g. `phi.plasma.plot.power_spectrum(peaks=2, band=band, frequencies={"TAE gap": omega_tae})`
 - `array.plasma.plot.filtered(result, *, ax=None, backend=None, **selection)`: Plot a probe of this signal against a filtered reconstruction.
@@ -190,6 +194,12 @@ Plots of one array, as array.plasma.plot.<kind>(...).
   - e.g. `jacobian.plasma.plot.matrix(kind="values")`
 - `array.plasma.plot.child_langmuir(*others, gap=None, voltage=None, mass=None, charge=None, initial_velocity=0.0, show_error=True, logx=False, logy=False, title=None, backend=None, **selection)`: Plot this current density against the Child–Langmuir law of a planar diode.
   - e.g. `J.plasma.plot.child_langmuir(J_other_code, gap=0.01, mass=1.67e-27)`
+- `array.plasma.plot.energy_distribution(*, dim=None, kind='eedf', show='eepf', fit=('maxwellian',), window=(None, None), normalize=True, logy=True, xlabel=None, ax=None, title=None, backend=None, **selection)`: Plot this energy distribution as EEPF or EEDF, with Maxwellian or Druyvesteyn fits.
+  - e.g. `eedf.plasma.plot.energy_distribution(fit=("maxwellian", "druyvesteyn"))`
+  - e.g. `eedf.plasma.plot.energy_distribution(window=(1.0, 20.0), t=-1)`
+- `array.plasma.plot.load_balance(*, rank='rank', show_ranks=None, title=None, backend=None, **selection)`: Plot how this quantity is spread over MPI ranks: over time, or per rank.
+  - e.g. `particles.plasma.plot.load_balance()`
+  - e.g. `step_time.plasma.plot.load_balance(t=-1)`
 
 ### array.plasma.plot.view(...)
 
@@ -304,6 +314,12 @@ Quantitative diagnostics of one array, as array.plasma.analysis.<quantity>(...).
 - `array.plasma.analysis.reconnected_flux(*, relative=True, o_point=None, x_point=None)`: Return the reconnected flux over time: this flux function between an O- and an X-point.
   - e.g. `A = B.plasma.analysis.flux_function()`
   - e.g. `A.plasma.analysis.reconnected_flux().plasma.plot.timeseries(fit=(10.0, 30.0))`
+- `array.plasma.analysis.energy_moments(*, dim=None, kind='eedf')`: Return the density, mean energy and effective temperature of this energy distribution.
+  - e.g. `eedf.plasma.analysis.energy_moments().temperature`
+- `array.plasma.analysis.fit_energy_distribution(*, model='maxwellian', window=(None, None), dim=None, kind='eedf')`: Fit a Maxwellian, Druyvesteyn or generalized distribution to this energy distribution.
+  - e.g. `eedf.plasma.analysis.fit_energy_distribution(window=(1.0, 20.0)).temperature`
+- `array.plasma.analysis.load_imbalance(*, rank='rank')`: Return the spread of this quantity over MPI ranks: extremes, mean and imbalance.
+  - e.g. `particles.plasma.analysis.load_imbalance().imbalance.max()`
 
 ### array.plasma.data
 
@@ -400,10 +416,22 @@ Plots of one dataset, as dataset.plasma.plot.<kind>(...).
 - `dataset.plasma.plot.variables(names=None, *, cols=None, x=None, y=None, logy=False, title=None, backend=None, **selection)`: Plot every variable of this Dataset in a grid of panels, as a profile or a slice each.
   - e.g. `state.plasma.plot.variables(t=-1)`
   - e.g. `state.plasma.plot.variables(["n", "T"], cols=1, t=0.5)`
+- `dataset.plasma.plot.density(*, x=None, over='t', species=None, at=None, logy=True, **selection)`: Plot the density profile of each species of a takeout run.
+  - e.g. `run.plasma.plot.density(x="x")`
+- `dataset.plasma.plot.fields(*, x=None, y=None, t=-1, **selection)`: Plot every 2-D field of a takeout run at one time, one panel each.
+  - e.g. `run.plasma.plot.fields(x="x", y="y", t=-1)`
+- `dataset.plasma.plot.scalars()`: Plot every scalar and time-only variable of a takeout run.
+  - e.g. `run.plasma.plot.scalars()`
+- `dataset.plasma.plot.overview(*, x=None, y=None, t=-1, at=None, **selection)`: A takeout run at a glance: density profiles, fields and scalar series.
+  - e.g. `run.plasma.plot.overview()`
 - `dataset.plasma.plot.breakdown(*, ax=None, sort=False, total=False, annotate=True, scale=1.0, color=None, title=None, xlabel=None, backend=None)`: Draw this Dataset's scalar variables as horizontal bars, e.g. the power per component.
   - e.g. `deposited.plasma.plot.breakdown(sort=True, total=True)`
 - `dataset.plasma.plot.cross_sections(*, ax=None, reference=None, markers=True, logx=True, logy=True, title=None, xlabel=None, ylabel=None, backend=None)`: Plot this Dataset's cross sections over energy, one line per variable.
   - e.g. `catalogue.plasma.plot.cross_sections()`
+- `dataset.plasma.plot.roofline(*, compute, bandwidth, arrows=None, ax=None, xlim=None, ylim=None, title=None, xlabel=None, ylabel=None, backend=None)`: Plot this Dataset's measured codes against a machine's roofline.
+  - e.g. `cases.plasma.plot.roofline(compute={"FP64 peak": 80.6}, bandwidth={"DRAM": 33.0})`
+- `dataset.plasma.plot.energy_balance(*, energy, sources=None, sinks=None, cumulative=False, tolerance=None, show_terms=True, title=None, backend=None)`: Plot the energy balance of an open system: the energy, its sources and losses, the error.
+  - e.g. `log.plasma.plot.energy_balance(energy="energy", sources="source", sinks="wall_loss", tolerance=1e-10)`
 
 ### dataset.plasma.analysis
 
@@ -437,6 +465,8 @@ Quantitative diagnostics of one dataset, as dataset.plasma.analysis.<quantity>(.
   - e.g. `orbits.plasma.analysis.lost_fraction(weight="weight")`
 - `dataset.plasma.analysis.loss_map(*, x='v_par', y=None, t=0, absB=None)`: Return each marker's initial phase-space position, whether it is lost, and when.
   - e.g. `orbits.plasma.analysis.loss_map(x="energy", y="pitch", absB=absB)`
+- `dataset.plasma.analysis.energy_balance(*, energy, sources=None, sinks=None, cumulative=False)`: Return the energy balance of an open system, step by step, from these time series.
+  - e.g. `log.plasma.analysis.energy_balance(energy="energy", sources="source", sinks="wall_loss")`
 
 ### dataset.plasma.data
 
@@ -444,6 +474,8 @@ The data behind each plot in DatasetPlots, without rendering it.
 
 - `dataset.plasma.data.trajectories(*, max_markers=200)`: Return the marker-position subset DatasetPlots.trajectories would plot.
   - e.g. `markers.plasma.data.trajectories(max_markers=50)`
+- `dataset.plasma.data.markers(*, snapshot=None, species=None)`: Return takeout's marker samples in plasma-plots' marker layout.
+  - e.g. `run.plasma.data.markers(snapshot=-1).plasma.plot.phase_space(x="x", v="vx", species="species", t=-1)`
 - `dataset.plasma.data.scatter(*, x, y, color=None, color_at=None, **selection)`: Return the per-marker positions and colors DatasetPlots.scatter would plot.
   - e.g. `markers.plasma.data.scatter(x="x", y="y", color="density", t=-1).to_dataframe()`
   - e.g. `markers.plasma.data.scatter(x="x", y="y", color="x", color_at=0, t=-1)  # colored by the start`
@@ -526,6 +558,18 @@ Spectral diagnostics of a run's products, as out.analysis.<kind>(product, ...).
 - `plasma_plots.animate_quadtree(trees=None, *, points=None, point_color=None, times=None, sweep='t', color='depth', leaves_only=False, max_depth=None, leaf_capacity=8, bounds=None, extent=None, cmap=None, point_cmap=None, linewidth=0.8, s=6, interval=100, max_frames=None, title=None, backend=None)`: Animate a quadtree that follows moving particles: the cells and particles of every frame.
   - e.g. `animate_quadtree(points=history, times=t, leaf_capacity=16)  # builds the trees`
   - e.g. `animate_quadtree(trees, points=[tree.pos for tree in trees], backend="plotly")`
+- `plasma_plots.amr_cells(cells=None, *, boxes=None, lower=None, upper=None, levels=None, ranks=None, counts=None, scale=1.0)`: The leaves of a refined mesh, from boxes, corners, a Dataset or a quadtree.
+  - e.g. `cells = amr_cells([[0, 0, 1, 1], [1, 0, 1.5, 0.5]])`
+  - e.g. `cells.levels.tolist()`
+- `plasma_plots.plot_amr(cells, values=None, *, color='level', fill=False, outline_color=None, points=None, log=False, symmetric=False, vmin=None, vmax=None, cmap=None, linewidth=0.6, s=4, xlabel='$x$', ylabel='$y$', colorbar_label=None, title=None, ax=None, backend=None)`: Plot the leaves of a refined mesh, or a field with one value per leaf.
+  - e.g. `plot_amr(boxes)  # outlines by level`
+  - e.g. `plot_amr(cells, color="rank", fill=True)`
+- `plasma_plots.animate_amr(meshes, values=None, *, times=None, sweep='t', color='level', fill=False, outline_color=None, points=None, log=False, symmetric=False, vmin=None, vmax=None, cmap=None, linewidth=0.6, s=4, xlabel='$x$', ylabel='$y$', colorbar_label=None, title=None, interval=200, max_frames=None, backend=None)`: Animate a refined mesh over time: its leaves, or a field on them, frame by frame.
+  - e.g. `animate_amr(meshes, times=t)  # outlines by level`
+  - e.g. `animate_amr(meshes, densities, times=t, log=True, backend="plotly")`
+- `plasma_plots.amr_to_grid(cells, values, *, level=None, name=None, x='x', y='y', attrs=None)`: Put a field on the leaves onto a uniform grid, as a labeled (y, x) DataArray.
+  - e.g. `n = amr_to_grid(cells, density, attrs={"label": "$n_i$", "units": "m$^{-3}$"})`
+  - e.g. `n.plasma.plot.slice(x="x", y="y", overlays={"cells": cells})`
 - `plasma_plots.set_backend(backend)`: Set the backend of every plot that does not pass backend= itself.
   - e.g. `previous = plasma_plots.set_backend("plotly")`
   - e.g. `phi.plasma.plot.slice(t=-1, eta3=0)  # a Plotly figure`
@@ -593,6 +637,8 @@ What the methods return, with their fields (`help()` on the class explains each)
 - `ModeFit(k, omega, phase_velocity, wavelength, power_fraction, min_omega)`: The strongest travelling or standing wave of a (t, x) signal, from dominant_mode.
 - `PenroseResult(unstable, velocity, integral, minima, integrals)`: The Penrose criterion of a one-dimensional distribution, from penrose_criterion.
 - `TimeFilterResult(filtered, spectrum)`: The result of filter_time: filtered field and reduced spectrum with the band.
+- `EnergyDistributionFit(model, exponent, energy_scale, mean_energy, temperature, window, residual, fitted)`: A fit f(ε) = A √ε exp(-(ε / ε₀)^x) to an energy distribution.
+- `AMRCells(lower, upper, levels, ranks, counts)`: The leaves of a refined mesh as arrays, one row per leaf.
 - `GrowthFit(window, amplitude_from_quadratic)`: Configuration for an exponential growth-rate fit.
 - `View(x, y, sweep, select, isel, coordinates, plane)`: A reusable selection and rendering recipe for an N-dimensional product.
 
@@ -601,10 +647,13 @@ What the methods return, with their fields (`help()` on the class explains each)
 The same plots and diagnostics as functions of arrays, e.g. `plot_slice(phi.isel(t=-1))`; each accessor method names its function first under See Also, and `help()` shows the parameters.
 
 - `plasma_plots.plotting`: `save_figure`, `shared_run_label`, `logical_grids`, `physical_grids`, `prepare_view`, `plot_timeseries`, `prepare_lineout`, `plot_lineout`, `prepare_vector`, `plot_vector`, `prepare_volume_slices`, `plot_volume_slices`, `prepare_compare`, `plot_compare`, `pyvista_volume`, `show_equilibrium`, `color_limits`, `plot_slice`, `plot_panels`, `animate_slices`, `animate_fields`, `save_frames`, `plot_scalars`, `plot_convergence`, `plot_dispersion`, `save_all_scalars`, `prepare_orbits`, `plot_marker_trajectories`, `resolve_marker_selection`, `prepare_marker_scatter`, `plot_marker_scatter`, `animate_markers`, `plot_marker_paths`, `plot_field_with_orbits`, `prepare_orbit_classification`, `plot_orbit_classification`, `prepare_continuous_spectrum`, `plot_continuous_spectrum`, `plot_equilibrium_profile`, `energy_names`, `plot_energy_budget`, `plot_profiles`, `plot_orbit_poloidal`, `plot_orbit_quantities`, `animate_lines`, `plot_measured_vs_theory`, `plot_orbit_grid`, `plot_critical_points`, `plot_weight_histogram`, `plot_marker_density`, `plot_lost_fraction`, `plot_loss_map`
-- `plasma_plots.charts`: `prepare_scan`, `plot_scan`, `prepare_breakdown`, `plot_breakdown`, `plot_twin`, `plot_stacked`, `plot_cross_sections`, `matrix_entries`, `plot_matrix`, `plot_child_langmuir`, `plot_variables`
+- `plasma_plots.charts`: `prepare_scan`, `plot_scan`, `prepare_breakdown`, `plot_breakdown`, `plot_twin`, `plot_stacked`, `plot_cross_sections`, `plot_roofline`, `matrix_entries`, `plot_matrix`, `plot_child_langmuir`, `plot_variables`
 - `plasma_plots.phase_space`: `phase_space_histogram`, `plot_phase_space`
-- `plasma_plots.geometry`: `shapes`, `draw_geometry`, `dimension_chains`, `dimension_line`, `plot_domain`
+- `plasma_plots.geometry`: `shapes`, `draw_geometry`, `dimension_chains`, `dimension_line`, `plot_domain`, `plot_shape`, `plot_shape_3d`, `plot_section_3d`, `plot_grid`, `plot_decomposition`, `plot_crossings`, `show`
 - `plasma_plots.trees`: `quadtree_cells`, `build_quadtree`, `barnes_hut_walk`, `plot_quadtree`, `animate_quadtree`
+- `plasma_plots.amr`: `amr_cells`, `amr_to_grid`, `draw_cells`, `plot_amr`, `animate_amr`
+- `plasma_plots.distributions`: `energy_moments`, `fit_energy_distribution`, `plot_energy_distribution`
+- `plasma_plots.balance`: `energy_balance`, `plot_energy_balance`, `load_imbalance`, `plot_load_balance`
 - `plasma_plots.spectral_plots`: `plot_power_spectrum`, `plot_filtered`, `plot_spectrogram`, `plot_mode_amplitudes`, `plot_mode_map`, `plot_radial_power`, `plot_mode_profiles`, `plot_cross_spectrum`, `plot_pencil_fit`, `plot_boozer_spectrum`
 - `plasma_plots.fieldline_plots`: `plot_poincare`, `plot_field_lines`, `plot_footprint`, `plot_connection_length`, `plot_along_field_lines`, `plot_surface_map`
 - `plasma_plots.analysis`: `convergence_order`, `growth_rate`, `envelope`, `damping_rate`, `detect_growth`, `oscillation_frequency`, `norm`, `drift`, `spatial_average`, `velocity_moments`, `penrose_criterion`, `relative_error`, `classify_orbits`, `fit_dispersion_branches`, `power_spectrum`, `dominant_mode`, `quadrature_weights`, `volume_integral`, `surface_average`, `rational_surfaces`, `field_energy`, `gradient`, `evaluate_on`, `error`, `project_mode`, `divergence`, `curl`, `flux_function`, `cylindrical_components`, `toroidal_components`, `polar_coordinates`, `orbit_invariants`, `bounce_period`, `boozer_spectrum`, `quasisymmetry_error`, `critical_points`, `reconnected_flux`, `weight_statistics`, `marker_density`, `lost_fraction`, `loss_map`
@@ -614,6 +663,7 @@ The same plots and diagnostics as functions of arrays, e.g. `plot_slice(phi.isel
 - `plasma_plots.gvec`: `is_gvec`, `from_gvec`
 - `plasma_plots.desc`: `from_desc`
 - `plasma_plots.coils`: `from_coilset`, `from_boundary`, `boundary_from_desc`, `distance_to_surface`, `coil_to_coil_distance`, `plot_boundary_sections`
+- `plasma_plots.takeout`: `is_takeout`, `takeout_kind`, `from_takeout`, `markers`, `plot_density`, `plot_fields`, `plot_scalars`, `plot_overview`
 - `plasma_plots.pyvista_plots`: `is_flat`, `structured_grid`, `push_forward`, `boundary_keys`, `boundary_faces`, `pyvista_isosurface`, `prepare_slices_3d`, `pyvista_slices`, `pyvista_glyphs`, `pyvista_streamlines`, `orbit_polylines`, `pyvista_orbits`, `coil_polylines`, `pyvista_coils`, `pyvista_domain`, `pyvista_surfaces`, `pyvista_points`, `save_vtk`, `save_movie`, `scene_to_plotly`, `scene`
 
 ## Command line: plasma-plots

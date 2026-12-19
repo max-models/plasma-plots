@@ -1085,6 +1085,7 @@ class ArrayPlots(_ArrayAccessor):
         frequencies: dict | None = None,
         logy: bool = True,
         omega_max: float | None = None,
+        ordinary: bool = False,
         ax=None,
         title: str | None = None,
         backend: Backend | None = None,
@@ -1093,7 +1094,8 @@ class ArrayPlots(_ArrayAccessor):
         """Plot the power per frequency bin, averaged over ``dims``.
 
         ``dims`` defaults to all but ``component``; optional peak labels, a shaded filter
-        ``band`` and reference ``frequencies``.
+        ``band`` and reference ``frequencies`` (lines, or bands for ``(lo, hi)`` pairs), over
+        ``ω`` or, with ``ordinary=True``, over ``f = ω / 2π``.
 
         Parameters
         ----------
@@ -1137,6 +1139,7 @@ class ArrayPlots(_ArrayAccessor):
             frequencies=frequencies,
             logy=logy,
             omega_max=omega_max,
+            ordinary=ordinary,
             ax=ax,
             title=title,
         )
@@ -1804,7 +1807,10 @@ class ArrayPlots(_ArrayAccessor):
             ``line_color`` and ``point_color`` (white by default, for dark colormaps);
             ``contour_labels=True`` writes the values on the contour lines, and ``geometry``
             draws shapes such as electrodes or walls on top (in ``geometry_color``, see
-            :mod:`plasma_plots.geometry`).
+            :mod:`plasma_plots.geometry`); ``cells`` outlines the leaves of a refined mesh
+            (anything :func:`~plasma_plots.amr.amr_cells` takes; for a sweep one mesh per value,
+            or a dict of sweep values to meshes) in ``cell_color`` (a color, or ``"level"``,
+            ``"rank"`` or ``"count"``) and ``cell_linewidth``.
         xlabel : str, optional
             The horizontal axis label. Default: the coordinate's name and units.
         ylabel : str, optional
@@ -3084,6 +3090,116 @@ class ArrayPlots(_ArrayAccessor):
             show_error=show_error,
             logx=logx,
             logy=logy,
+            title=title,
+        )
+
+    @with_backend
+    def energy_distribution(
+        self,
+        *,
+        dim: str | None = None,
+        kind: str = "eedf",
+        show: str = "eepf",
+        fit=("maxwellian",),
+        window: tuple[float | None, float | None] = (None, None),
+        normalize: bool = True,
+        logy: bool = True,
+        xlabel: str | None = None,
+        ax=None,
+        title: str | None = None,
+        backend: Backend | None = None,
+        **selection,
+    ):
+        """Plot this energy distribution as EEPF or EEDF, with Maxwellian or Druyvesteyn fits.
+
+        Parameters
+        ----------
+        **selection
+            Dimensions to select first, leaving the energy and at most one other (drawn as one
+            line each): an integer is a position, a float the nearest coordinate value.
+        backend : {"matplotlib", "plotly", "tikz"}, optional
+            Draw with Matplotlib, as an interactive Plotly figure, or as TikZ/pgfplots code for
+            LaTeX (in ``result.fig``; needs plotly or maxplotlib, see
+            :mod:`plasma_plots.plotly_backend` and :mod:`plasma_plots.tikz_backend`). Default:
+            the one set with :func:`plasma_plots.set_backend`, ``"matplotlib"`` unless changed.
+
+        Returns
+        -------
+        PlotResult
+            As :func:`plasma_plots.distributions.plot_energy_distribution`: the fits in
+            ``fit_results``.
+
+        See Also
+        --------
+        plasma_plots.distributions.plot_energy_distribution : The function behind this method.
+        ArrayAnalysis.fit_energy_distribution : One fit, without plotting it.
+        ArrayAnalysis.energy_moments : Density, mean energy and effective temperature.
+
+        Examples
+        --------
+        >>> eedf.plasma.plot.energy_distribution(fit=("maxwellian", "druyvesteyn"))
+        >>> eedf.plasma.plot.energy_distribution(window=(1.0, 20.0), t=-1)
+        """
+        from .distributions import plot_energy_distribution
+
+        return plot_energy_distribution(
+            self._time_selection(selection),
+            dim=dim,
+            kind=kind,
+            show=show,
+            fit=fit,
+            window=window,
+            normalize=normalize,
+            logy=logy,
+            xlabel=xlabel,
+            ax=ax,
+            title=title,
+        )
+
+    @with_backend
+    def load_balance(
+        self,
+        *,
+        rank: str = "rank",
+        show_ranks: bool | None = None,
+        title: str | None = None,
+        backend: Backend | None = None,
+        **selection,
+    ):
+        """Plot how this quantity is spread over MPI ranks: over time, or per rank.
+
+        Parameters
+        ----------
+        **selection
+            Dimensions to select first, leaving ``rank`` and optionally ``t``: an integer is a
+            position (``t=-1`` for bars of the last step), a float the nearest coordinate value.
+        backend : {"matplotlib", "plotly", "tikz"}, optional
+            Draw with Matplotlib, as an interactive Plotly figure, or as TikZ/pgfplots code for
+            LaTeX (in ``result.fig``; needs plotly or maxplotlib, see
+            :mod:`plasma_plots.plotly_backend` and :mod:`plasma_plots.tikz_backend`). Default:
+            the one set with :func:`plasma_plots.set_backend`, ``"matplotlib"`` unless changed.
+
+        Returns
+        -------
+        PlotResult
+            As :func:`plasma_plots.balance.plot_load_balance`.
+
+        See Also
+        --------
+        plasma_plots.balance.plot_load_balance : The function behind this method.
+        ArrayAnalysis.load_imbalance : The numbers.
+
+        Examples
+        --------
+        >>> particles.plasma.plot.load_balance()
+        >>> step_time.plasma.plot.load_balance(t=-1)
+        """
+        from .balance import plot_load_balance
+
+        return plot_load_balance(
+            self._time_selection(selection),
+            rank=rank,
+            show_ranks=show_ranks,
             title=title,
         )
 
@@ -4868,6 +4984,84 @@ class ArrayAnalysis(_ArrayAccessor):
             self._array, relative=relative, o_point=o_point, x_point=x_point
         )
 
+    def energy_moments(
+        self, *, dim: str | None = None, kind: str = "eedf"
+    ) -> xr.Dataset:
+        """Return the density, mean energy and effective temperature of this energy distribution.
+
+        Returns
+        -------
+        xarray.Dataset
+            ``density``, ``mean_energy`` and ``temperature`` (``2⟨ε⟩ / 3``) over the other
+            dimensions.
+
+        See Also
+        --------
+        plasma_plots.distributions.energy_moments : The function behind this method.
+
+        Examples
+        --------
+        >>> eedf.plasma.analysis.energy_moments().temperature
+        """
+        from .distributions import energy_moments
+
+        return energy_moments(self._array, dim=dim, kind=kind)
+
+    def fit_energy_distribution(
+        self,
+        *,
+        model: str = "maxwellian",
+        window: tuple[float | None, float | None] = (None, None),
+        dim: str | None = None,
+        kind: str = "eedf",
+    ):
+        """Fit a Maxwellian, Druyvesteyn or generalized distribution to this energy distribution.
+
+        Returns
+        -------
+        EnergyDistributionFit
+            The exponent, ``ε₀``, the model's mean energy and temperature, the residual and the
+            fitted curve.
+
+        See Also
+        --------
+        plasma_plots.distributions.fit_energy_distribution : The function behind this method.
+        ArrayPlots.energy_distribution : The distribution with the fits over it.
+
+        Examples
+        --------
+        >>> eedf.plasma.analysis.fit_energy_distribution(
+        ...     window=(1.0, 20.0)
+        ... ).temperature
+        """
+        from .distributions import fit_energy_distribution
+
+        return fit_energy_distribution(
+            self._array, model=model, window=window, dim=dim, kind=kind
+        )
+
+    def load_imbalance(self, *, rank: str = "rank") -> xr.Dataset:
+        """Return the spread of this quantity over MPI ranks: extremes, mean and imbalance.
+
+        Returns
+        -------
+        xarray.Dataset
+            ``min``, ``mean``, ``max``, ``total``, ``imbalance`` (``max / mean``) and
+            ``efficiency`` (``mean / max``) over the other dimensions.
+
+        See Also
+        --------
+        plasma_plots.balance.load_imbalance : The function behind this method.
+        ArrayPlots.load_balance : The plot.
+
+        Examples
+        --------
+        >>> particles.plasma.analysis.load_imbalance().imbalance.max()
+        """
+        from .balance import load_imbalance
+
+        return load_imbalance(self._array, rank=rank)
+
 
 @xr.register_dataarray_accessor("plasma")
 class PlasmaAccessor:
@@ -5260,6 +5454,43 @@ class DatasetAnalysis:
 
         return loss_map(self._dataset, x=x, y=y, t=t, absB=absB)
 
+    def energy_balance(
+        self,
+        *,
+        energy,
+        sources=None,
+        sinks=None,
+        cumulative: bool = False,
+    ) -> xr.Dataset:
+        """Return the energy balance of an open system, step by step, from these time series.
+
+        Returns
+        -------
+        xarray.Dataset
+            ``energy``, ``input``, ``output``, ``expected``, ``step_error``,
+            ``relative_step_error`` and ``drift`` over ``t``.
+
+        See Also
+        --------
+        plasma_plots.balance.energy_balance : The function behind this method.
+        DatasetPlots.energy_balance : The plot.
+
+        Examples
+        --------
+        >>> log.plasma.analysis.energy_balance(
+        ...     energy="energy", sources="source", sinks="wall_loss"
+        ... )
+        """
+        from .balance import energy_balance
+
+        return energy_balance(
+            self._dataset,
+            energy=energy,
+            sources=sources,
+            sinks=sinks,
+            cumulative=cumulative,
+        )
+
 
 class DatasetPlots:
     """Plots of one dataset, as ``dataset.plasma.plot.<kind>(...)``.
@@ -5347,6 +5578,22 @@ class DatasetPlots:
 
         return plot_cross_spectrum(self._dataset, omega_max=omega_max)
 
+    def _takeout(self, names=()) -> xr.Dataset:
+        """This Dataset, with takeout's markers in plasma-plots' layout when they apply."""
+        from .takeout import is_takeout, markers, takeout_kind
+
+        if not is_takeout(self._dataset):
+            return self._dataset
+        layout = takeout_kind(self._dataset)
+        if layout == "output" and "sample" not in self._dataset.dims:
+            return self._dataset
+        if layout not in ("output", "beam-markers"):
+            return self._dataset
+        converted = markers(self._dataset)
+        if all(name is None or name in converted for name in names):
+            return converted
+        return self._dataset
+
     @with_backend
     def trajectories(
         self,
@@ -5384,7 +5631,7 @@ class DatasetPlots:
         from .plotting import plot_marker_trajectories
 
         return plot_marker_trajectories(
-            self._dataset, ax=ax, max_markers=max_markers, show_paths=show_paths
+            self._takeout(), ax=ax, max_markers=max_markers, show_paths=show_paths
         )
 
     @with_backend
@@ -5438,7 +5685,7 @@ class DatasetPlots:
         from .plotting import plot_marker_scatter
 
         return plot_marker_scatter(
-            self._dataset,
+            self._takeout((x, y, color)),
             x=x,
             y=y,
             color=color,
@@ -5558,7 +5805,7 @@ class DatasetPlots:
         from .plotting import animate_markers
 
         return animate_markers(
-            self._dataset,
+            self._takeout((x, y, color)),
             x=x,
             y=y,
             color=color,
@@ -6342,7 +6589,7 @@ class DatasetPlots:
         from .phase_space import plot_phase_space
 
         return plot_phase_space(
-            self._dataset,
+            self._takeout((x, v, species, color, weight)),
             x=x,
             v=v,
             kind=kind,
@@ -6409,6 +6656,160 @@ class DatasetPlots:
             title=title,
             **selection,
         )
+
+    def density(
+        self,
+        *,
+        x: str | None = None,
+        over: str = "t",
+        species: str | None = None,
+        at=None,
+        logy: bool = True,
+        **selection,
+    ):
+        """Plot the density profile of each species of a takeout run.
+
+        The other spatial dimensions are averaged, or selected with ``**selection`` (e.g.
+        ``y=0``), so a 2-D run gives the profile along ``x`` averaged over ``y``.
+
+        Parameters
+        ----------
+        x : str, optional
+            The dimension along the profile. Default: the first spatial one.
+        over : str, optional
+            The dimension drawn as profiles. Default: ``"t"``.
+        species : str, optional
+            One species by name. Default: one panel per species.
+        at : sequence, optional
+            The values of ``over`` drawn, as in :func:`plasma_plots.plotting.plot_profiles`.
+        logy : bool, optional
+            Logarithmic density axis. Default: ``True``.
+        **selection
+            Dimensions to select before drawing, e.g. ``y=0``.
+
+        Returns
+        -------
+        plasma_plots.figures.Figure
+            One panel per species; ``fig.save(...)`` writes it.
+
+        See Also
+        --------
+        plasma_plots.takeout.plot_density : The function behind this method.
+        DatasetPlots.overview : Density, fields and scalars in one figure.
+
+        Examples
+        --------
+        >>> run.plasma.plot.density(x="x")
+        """
+        from .takeout import plot_density
+
+        return plot_density(
+            self._dataset,
+            x=x,
+            over=over,
+            species=species,
+            at=at,
+            logy=logy,
+            **selection,
+        )
+
+    def fields(
+        self,
+        *,
+        x: str | None = None,
+        y: str | None = None,
+        t=-1,
+        **selection,
+    ):
+        """Plot every 2-D field of a takeout run at one time, one panel each.
+
+        Parameters
+        ----------
+        x, y : str, optional
+            The dimensions to draw. Default: the first two spatial ones.
+        t : int or float, optional
+            The record to draw (an integer is a position, ``-1`` the last). Default: the last.
+        **selection
+            Dimensions to select before drawing, e.g. ``z=0`` for a 3-D run.
+
+        Returns
+        -------
+        plasma_plots.figures.Figure
+            One panel per field.
+
+        See Also
+        --------
+        plasma_plots.takeout.plot_fields : The function behind this method.
+        DatasetPlots.overview : Density, fields and scalars in one figure.
+
+        Examples
+        --------
+        >>> run.plasma.plot.fields(x="x", y="y", t=-1)
+        """
+        from .takeout import plot_fields
+
+        return plot_fields(self._dataset, x=x, y=y, t=t, **selection)
+
+    def scalars(self):
+        """Plot every scalar and time-only variable of a takeout run.
+
+        Returns
+        -------
+        plasma_plots.figures.Figure
+            One time-series panel per variable, or a breakdown of dimensionless scalars.
+
+        See Also
+        --------
+        plasma_plots.takeout.plot_scalars : The function behind this method.
+        DatasetPlots.overview : Density, fields and scalars in one figure.
+
+        Examples
+        --------
+        >>> run.plasma.plot.scalars()
+        """
+        from .takeout import plot_scalars
+
+        return plot_scalars(self._dataset)
+
+    def overview(
+        self,
+        *,
+        x: str | None = None,
+        y: str | None = None,
+        t=-1,
+        at=None,
+        **selection,
+    ):
+        """A takeout run at a glance: density profiles, fields and scalar series.
+
+        Parameters
+        ----------
+        x, y : str, optional
+            The profile and slice dimensions. Default: the first two spatial ones.
+        t : int or float, optional
+            The field record. Default: the last.
+        at : sequence, optional
+            The records of the density profiles.
+        **selection
+            Dimensions to select before drawing.
+
+        Returns
+        -------
+        plasma_plots.figures.Figure
+            The figure; ``fig.save(...)`` writes it.
+
+        See Also
+        --------
+        plasma_plots.takeout.plot_overview : The function behind this method.
+        DatasetPlots.density, DatasetPlots.fields, DatasetPlots.scalars : The parts.
+
+        Examples
+        --------
+        >>> run.plasma.plot.overview()
+        """
+        from .takeout import plot_overview
+
+        return plot_overview(self._dataset, x=x, y=y, t=t, at=at, **selection)
 
     @with_backend
     def breakdown(
@@ -6512,6 +6913,116 @@ class DatasetPlots:
             ylabel=ylabel,
         )
 
+    @with_backend
+    def roofline(
+        self,
+        *,
+        compute,
+        bandwidth,
+        arrows=None,
+        ax=None,
+        xlim=None,
+        ylim=None,
+        title: str | None = None,
+        xlabel: str | None = None,
+        ylabel: str | None = None,
+        backend: Backend | None = None,
+    ):
+        """Plot this Dataset's measured codes against a machine's roofline.
+
+        The Dataset has a ``case`` dimension with ``intensity`` and ``performance``, and
+        optionally ``intensity_low`` and ``intensity_high``.
+
+        Parameters
+        ----------
+        backend : {"matplotlib", "plotly", "tikz"}, optional
+            Draw with Matplotlib, as an interactive Plotly figure, or as TikZ/pgfplots code for
+            LaTeX (in ``result.fig``; needs plotly or maxplotlib, see
+            :mod:`plasma_plots.plotly_backend` and :mod:`plasma_plots.tikz_backend`). Default:
+            the one set with :func:`plasma_plots.set_backend`, ``"matplotlib"`` unless changed.
+
+        Returns
+        -------
+        PlotResult
+            The figure, the axes and the drawn ceilings and points.
+
+        See Also
+        --------
+        plasma_plots.charts.plot_roofline : The function behind this method.
+
+        Examples
+        --------
+        >>> cases.plasma.plot.roofline(
+        ...     compute={"FP64 peak": 80.6}, bandwidth={"DRAM": 33.0}
+        ... )
+        """
+        from .charts import plot_roofline
+
+        return plot_roofline(
+            self._dataset,
+            compute=compute,
+            bandwidth=bandwidth,
+            arrows=arrows,
+            ax=ax,
+            xlim=xlim,
+            ylim=ylim,
+            title=title,
+            xlabel=xlabel,
+            ylabel=ylabel,
+        )
+
+    @with_backend
+    def energy_balance(
+        self,
+        *,
+        energy,
+        sources=None,
+        sinks=None,
+        cumulative: bool = False,
+        tolerance: float | None = None,
+        show_terms: bool = True,
+        title: str | None = None,
+        backend: Backend | None = None,
+    ):
+        """Plot the energy balance of an open system: the energy, its sources and losses, the error.
+
+        Parameters
+        ----------
+        backend : {"matplotlib", "plotly", "tikz"}, optional
+            Draw with Matplotlib, as an interactive Plotly figure, or as TikZ/pgfplots code for
+            LaTeX (in ``result.fig``; needs plotly or maxplotlib, see
+            :mod:`plasma_plots.plotly_backend` and :mod:`plasma_plots.tikz_backend`). Default:
+            the one set with :func:`plasma_plots.set_backend`, ``"matplotlib"`` unless changed.
+
+        Returns
+        -------
+        PlotResult
+            As :func:`plasma_plots.balance.plot_energy_balance`.
+
+        See Also
+        --------
+        plasma_plots.balance.plot_energy_balance : The function behind this method.
+        DatasetAnalysis.energy_balance : The numbers.
+
+        Examples
+        --------
+        >>> log.plasma.plot.energy_balance(
+        ...     energy="energy", sources="source", sinks="wall_loss", tolerance=1e-10
+        ... )
+        """
+        from .balance import plot_energy_balance
+
+        return plot_energy_balance(
+            self._dataset,
+            energy=energy,
+            sources=sources,
+            sinks=sinks,
+            cumulative=cumulative,
+            tolerance=tolerance,
+            show_terms=show_terms,
+            title=title,
+        )
+
 
 class DatasetData:
     """The data behind each plot in :class:`DatasetPlots`, without rendering it.
@@ -6550,6 +7061,53 @@ class DatasetData:
         return prepare_orbits(
             self._dataset, max_markers=max_markers, required=("x", "y", "z")
         )
+
+    def markers(
+        self,
+        *,
+        snapshot: int | float | None = None,
+        species: str | None = None,
+    ) -> xr.Dataset:
+        """Return takeout's marker samples in plasma-plots' marker layout.
+
+        The output layout's ``sample_x``, ``sample_vx``, ``sample_weight`` and ``sample_id``
+        on ``(t, species, sample)`` become ``x``, ``vx``, ``weighting`` and ``id`` on
+        ``(t, marker)``, with ``species`` as a variable and the NaN-padded rows dropped; the
+        beam markers' ``position``/``velocity`` on ``component`` become ``x``, ``y``,
+        ``z``/``vx``, ``vy``, ``vz``.
+
+        Parameters
+        ----------
+        snapshot : int or float, optional
+            Select one record of ``t`` at the conversion (an integer is a position, ``-1``
+            the last; a float the nearest value). Default: keep every record.
+        species : str, optional
+            One species of the output layout by name. Default: all of them.
+
+        Returns
+        -------
+        xarray.Dataset
+            The markers over ``marker`` (and ``t`` for the samples).
+
+        Raises
+        ------
+        ValueError
+            If the Dataset has no takeout marker samples or beam markers.
+
+        See Also
+        --------
+        plasma_plots.takeout.markers : The function behind this method.
+        DatasetPlots.phase_space : The phase-space plot of these markers.
+
+        Examples
+        --------
+        >>> run.plasma.data.markers(snapshot=-1).plasma.plot.phase_space(
+        ...     x="x", v="vx", species="species", t=-1
+        ... )
+        """
+        from .takeout import markers
+
+        return markers(self._dataset, snapshot=snapshot, species=species)
 
     def scatter(
         self, *, x: str, y: str, color: str | None = None, color_at=None, **selection
@@ -6729,8 +7287,14 @@ class PlasmaDatasetAccessor:
 
     def __init__(self, dataset: xr.Dataset):
         from .gvec import from_gvec, is_gvec
+        from .takeout import from_takeout, is_takeout
 
-        self._dataset = from_gvec(dataset) if is_gvec(dataset) else dataset
+        if is_gvec(dataset):
+            self._dataset = from_gvec(dataset)
+        elif is_takeout(dataset):
+            self._dataset = from_takeout(dataset)
+        else:
+            self._dataset = dataset
 
     @property
     def plot(self) -> "DatasetPlots":

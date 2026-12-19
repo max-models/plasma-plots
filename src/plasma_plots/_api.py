@@ -50,6 +50,10 @@ at https://max-models.github.io/plasma-plots.
   `plasma_plots.from_boundary(boundary)` evaluates a ConStellaration `SurfaceRZFourier` over
   `rho=[1]`, `theta`, `zeta` (attrs `minor_radius`, `major_radius`);
   `coils.plasma.plot.coils_3d(color_by=, surface=)` draws them.
+- **takeout.** `plasma_plots.from_takeout(ds_or_path)` reads the max-models output format, field
+  maps and beam markers (recognised by `Conventions`; `.plasma` does it too); a run has
+  `run.plasma.plot.overview()` (and `.density()`, `.fields()`, `.scalars()`), and
+  `run.plasma.data.markers()` brings marker samples into the marker layout.
 - **Return values.** Plots return a `PlotResult` (`.fig`, `.ax`, `.artists`, `.fit_results`,
   `.data`, `.save(path)`, `.show()`, `.to_plotly()`, `.to_tikz()`); Matplotlib animations a
   `FuncAnimation`;
@@ -117,6 +121,10 @@ TOP_LEVEL = [
     "plasma_plots.plot_domain",
     "plasma_plots.plot_quadtree",
     "plasma_plots.animate_quadtree",
+    "plasma_plots.amr_cells",
+    "plasma_plots.plot_amr",
+    "plasma_plots.animate_amr",
+    "plasma_plots.amr_to_grid",
     "plasma_plots.set_backend",
     "plasma_plots.get_backend",
     "plasma_plots.set_style",
@@ -153,6 +161,8 @@ RESULTS = [
     "plasma_plots.analysis.ModeFit",
     "plasma_plots.analysis.PenroseResult",
     "plasma_plots.spectral.TimeFilterResult",
+    "plasma_plots.distributions.EnergyDistributionFit",
+    "plasma_plots.amr.AMRCells",
     "plasma_plots.analysis.GrowthFit",
     "plasma_plots.plotting.View",
 ]
@@ -163,6 +173,9 @@ MODULES = [
     "phase_space",
     "geometry",
     "trees",
+    "amr",
+    "distributions",
+    "balance",
     "spectral_plots",
     "fieldline_plots",
     "analysis",
@@ -172,6 +185,7 @@ MODULES = [
     "gvec",
     "desc",
     "coils",
+    "takeout",
     "pyvista_plots",
 ]
 THEORY = ["kinetic", "waves", "parameters", "orbits", "exact", "numerics", "special"]

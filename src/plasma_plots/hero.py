@@ -1,6 +1,6 @@
 """Animated SVG header pictures for the home pages of the docs: ``plasma_plots.hero``.
 
-The max-models docs theme (starlight-theme) shows ``docs/src/assets/hero.svg``, when a project
+The max-models docs theme (maxpages) shows ``docs/src/assets/hero.svg``, when a project
 has one, across the top of its home page instead of the default streamlines. The picture takes the
 site's colours: every mark has a tone (``"accent"``, ``"high"``, ``"low"``, ``"muted"`` or
 ``"bg"``) that the theme turns into a colour of the palette, in light and dark mode. Moving parts

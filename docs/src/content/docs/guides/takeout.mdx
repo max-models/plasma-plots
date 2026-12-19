@@ -1,0 +1,93 @@
+---
+title: takeout output
+description: One run in the shared max-models output format, plotted without a conversion step.
+---
+
+[takeout](https://max-models.github.io/takeout/) is the output format shared by the
+max-models codes: one `xarray.Dataset` for a run's moments, fields and marker samples
+(`max-models-output-1.0`), one for gridded external fields (`max-models-field-map-1.0`)
+and one for beam markers (`max-models-beam-markers-2.0`). takeout keeps the formats
+free of plotting; plasma-plots recognises them from their `Conventions` attribute.
+
+## Opening a run
+
+`plasma_plots.from_takeout` takes a Dataset, a netCDF path, or a `takeout.FieldMap`:
+
+```python
+import plasma_plots
+
+run = plasma_plots.from_takeout("run.nc")
+```
+
+It attaches the physical coordinates `X`, `Y` and `Z` over the spatial dimensions and
+labels the known variables and coordinates (`density` is `$n$`, `potential` is
+`$\phi$`). The `Conventions` attribute also tells the dataset accessor, so
+`takeout.read(path).plasma...` works without the explicit call. Calling it twice
+changes nothing.
+
+`frame="cartesian"` uses the dimensions themselves; for `frame="cylindrical"` (`x`
+axial, `y` the radius) `plane="RZ"` draws the axial-radial plane. With `frame_axes` the
+dimension labels follow the device axes and their signs, e.g. `x=z y=-s z=r` labels the
+`x` dimension `$z$` and the `y` dimension `$-s$`.
+
+```python
+# a logical slice, labelled in the device frame
+run.potential.isel(t=-1).plasma.plot.slice(x="x", y="y")
+# the same record in physical coordinates
+run.potential.isel(t=-1).plasma.plot.slice(x="x", y="y", coords="physical")
+```
+
+## A whole run
+
+The Dataset accessor draws the standard views without naming every dimension:
+
+```python
+run.plasma.plot.density()  # one profile panel per species, over t
+run.plasma.plot.fields()  # one slice per 2-D field, at the last record
+run.plasma.plot.scalars()  # one time-series panel per scalar
+run.plasma.plot.overview()  # all of the above in one figure
+```
+
+`density` averages the other spatial dimensions, or selects them with keywords
+(`y=0`); `fields` takes `x=`, `y=` and `t=` like `slice`. The functions behind them
+(`plasma_plots.takeout.plot_density`, `.plot_fields`, `.plot_scalars`,
+`.plot_overview`) take a `backend=` option for Plotly or TikZ.
+
+## Markers
+
+Marker samples are stored as `sample_x`, `sample_vx`, `sample_weight` and `sample_id`
+on `(t, species, sample)`. `data.markers()` converts them to the layout of
+`phase_space`, `scatter` and `trajectories`: `x`, `vx`, `weighting` and `id` on
+`(t, marker)`, with the species as a variable and the NaN-padded rows dropped.
+
+```python
+markers = run.plasma.data.markers(snapshot=-1)
+markers.plasma.plot.phase_space(x="x", v="vx", species="species", t=-1)
+```
+
+`phase_space`, `scatter`, `animation` and `trajectories` do the conversion themselves
+when the requested variables are the marker names, so they work on the run too:
+
+```python
+run.plasma.plot.phase_space(x="x", v="vx", species="species", t=-1)
+```
+
+Beam markers (`position`/`velocity` on `component`) are split the same way.
+
+## Field maps
+
+A field map is a Dataset with `b_field_*` and/or `e_field_*` on an ordered subset of
+`x`, `y`, `z`, in T or V/m. `from_takeout` accepts the map's Dataset or the
+`takeout.FieldMap` object, and the usual plots work:
+
+```python
+field_map = plasma_plots.from_takeout("magnets.nc")
+field_map.b_field_z.plasma.plot.slice(x="x", y="y")
+field_map.b_field_z.isel(y=0).plasma.plot.lineout(x="x")
+```
+
+## Versions
+
+`from_takeout` reads the layouts' major versions it knows (output 1, field map 1, beam
+markers 2). A newer major version raises `ValueError` instead of a best-effort read;
+a different `Conventions` attribute is not a takeout dataset, and `is_takeout` says so.
