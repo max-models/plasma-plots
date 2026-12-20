@@ -3885,6 +3885,54 @@ def prepare_orbits(orbits, *, max_markers: int = 200, required=()) -> xr.Dataset
     return orbits.isel(marker=slice(0, count))
 
 
+def _check_simplify(simplify):
+    """The positive finite tolerance ``simplify``, or ``None``; raise ``ValueError`` otherwise."""
+    if simplify is None:
+        return None
+    if isinstance(simplify, bool) or not isinstance(
+        simplify, (int, float, np.integer, np.floating)
+    ):
+        raise ValueError("simplify must be a positive finite number or None")
+    tolerance = float(simplify)
+    if not np.isfinite(tolerance) or tolerance <= 0:
+        raise ValueError("simplify must be a positive finite number or None")
+    return tolerance
+
+
+def _simplify_indices(points, tolerance):
+    """Indices of the Ramer-Douglas-Peucker simplification of an open ``(n, dim)`` curve.
+
+    Endpoints are kept; interior points within ``tolerance`` of the chord between the kept
+    neighbours are dropped. The tolerance is in the units of ``points``.
+    """
+    path = np.asarray(points, dtype=float)
+    count = len(path)
+    if count <= 2:
+        return np.arange(count)
+    keep = np.zeros(count, dtype=bool)
+    keep[[0, -1]] = True
+    stack = [(0, count - 1)]
+    while stack:
+        first, last = stack.pop()
+        if last - first < 2:
+            continue
+        a, b = path[first], path[last]
+        chord = b - a
+        length2 = float(np.dot(chord, chord))
+        between = path[first + 1 : last]
+        rel = between - a
+        if length2 == 0:
+            distances = np.linalg.norm(rel, axis=1)
+        else:
+            t = np.clip((rel @ chord) / length2, 0.0, 1.0)
+            distances = np.linalg.norm(rel - t[:, None] * chord, axis=1)
+        k = int(np.argmax(distances))
+        if distances[k] > tolerance:
+            keep[first + 1 + k] = True
+            stack.extend(((first, first + 1 + k), (first + 1 + k, last)))
+    return np.flatnonzero(keep)
+
+
 @rank_zero
 def plot_marker_trajectories(
     orbits, *, ax=None, max_markers=200, show_paths=None, simplify=None
@@ -4268,54 +4316,6 @@ def _joined_paths(positions, samples):
     gap = np.full((1, part.shape[1], 2), np.nan)
     joined = np.concatenate([part, gap]).transpose(1, 0, 2).reshape(-1, 2)
     return joined[:, 0], joined[:, 1]
-
-
-def _check_simplify(simplify):
-    """The positive finite tolerance ``simplify``, or ``None``; raise ``ValueError`` otherwise."""
-    if simplify is None:
-        return None
-    if isinstance(simplify, bool) or not isinstance(
-        simplify, (int, float, np.integer, np.floating)
-    ):
-        raise ValueError("simplify must be a positive finite number or None")
-    tolerance = float(simplify)
-    if not np.isfinite(tolerance) or tolerance <= 0:
-        raise ValueError("simplify must be a positive finite number or None")
-    return tolerance
-
-
-def _simplify_indices(points, tolerance):
-    """Indices of the Ramer-Douglas-Peucker simplification of an open ``(n, dim)`` curve.
-
-    Endpoints are kept; interior points within ``tolerance`` of the chord between the kept
-    neighbours are dropped. The tolerance is in the units of ``points``.
-    """
-    path = np.asarray(points, dtype=float)
-    count = len(path)
-    if count <= 2:
-        return np.arange(count)
-    keep = np.zeros(count, dtype=bool)
-    keep[[0, -1]] = True
-    stack = [(0, count - 1)]
-    while stack:
-        first, last = stack.pop()
-        if last - first < 2:
-            continue
-        a, b = path[first], path[last]
-        chord = b - a
-        length2 = float(np.dot(chord, chord))
-        between = path[first + 1 : last]
-        rel = between - a
-        if length2 == 0:
-            distances = np.linalg.norm(rel, axis=1)
-        else:
-            t = np.clip((rel @ chord) / length2, 0.0, 1.0)
-            distances = np.linalg.norm(rel - t[:, None] * chord, axis=1)
-        k = int(np.argmax(distances))
-        if distances[k] > tolerance:
-            keep[first + 1 + k] = True
-            stack.extend(((first, first + 1 + k), (first + 1 + k, last)))
-    return np.flatnonzero(keep)
 
 
 ORBIT_CLASS_COLORS = {"passing": "C0", "trapped": "C1", "lost": "0.55"}
