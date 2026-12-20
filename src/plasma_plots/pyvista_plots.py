@@ -997,7 +997,13 @@ def pyvista_streamlines(
     )
 
 
-def orbit_polylines(orbits: xr.Dataset, *, color_by: str = "t", max_markers: int = 200):
+def orbit_polylines(
+    orbits: xr.Dataset,
+    *,
+    color_by: str = "t",
+    max_markers: int = 200,
+    simplify: float | None = None,
+):
     """Marker orbits as one ``pyvista.PolyData`` line per marker, with point data ``color_by``.
 
     Samples where a marker is lost (every quantity zero) are dropped. ``color_by`` is ``"t"``,
@@ -1013,6 +1019,10 @@ def orbit_polylines(orbits: xr.Dataset, *, color_by: str = "t", max_markers: int
         Default: ``"t"``.
     max_markers : int, optional
         At most this many markers are used. Default: 200.
+    simplify : float, optional
+        Drop orbit points within this tolerance (in data units) of the chord between their
+        neighbours with the Ramer-Douglas-Peucker algorithm; endpoints are kept. Default: none,
+        use every saved sample.
 
     Returns
     -------
@@ -1023,11 +1033,13 @@ def orbit_polylines(orbits: xr.Dataset, *, color_by: str = "t", max_markers: int
     Raises
     ------
     ValueError
-        If ``color_by`` is neither ``"t"``, ``"classification"`` nor a variable of ``orbits``.
+        If ``color_by`` is neither ``"t"``, ``"classification"`` nor a variable of ``orbits``,
+        or if ``simplify`` is not a positive finite number or ``None``.
     """
     pv = _pv()
-    from .plotting import prepare_orbits
+    from .plotting import _check_simplify, _simplify_indices, prepare_orbits
 
+    tolerance = _check_simplify(simplify)
     subset = prepare_orbits(orbits, max_markers=max_markers, required=("x", "y", "z"))
     subset = subset.transpose("t", "marker", ...)
     positions = np.stack([np.asarray(subset[c]) for c in ("x", "y", "z")], axis=-1)
@@ -1053,6 +1065,8 @@ def orbit_polylines(orbits: xr.Dataset, *, color_by: str = "t", max_markers: int
         keep = np.flatnonzero(alive[:, marker])
         if keep.size < 2:
             continue
+        if tolerance is not None:
+            keep = keep[_simplify_indices(positions[keep, marker], tolerance)]
         start = sum(len(p) for p in points)
         points.append(positions[keep, marker])
         scalars.append(colors[keep, marker])
@@ -1070,6 +1084,7 @@ def pyvista_orbits(
     *,
     color_by: str = "t",
     max_markers: int = 200,
+    simplify: float | None = None,
     tube_radius: float | None = None,
     cmap=None,
     domain: xr.DataArray | None = None,
@@ -1090,6 +1105,10 @@ def pyvista_orbits(
         any ``(t, marker)`` variable, e.g. ``"v_par"``. Default: ``"t"``.
     max_markers : int, optional
         At most this many markers are drawn. Default: 200.
+    simplify : float, optional
+        Drop orbit points within this tolerance (in data units) of the chord between their
+        neighbours with the Ramer-Douglas-Peucker algorithm; endpoints are kept. Default: none,
+        draw every saved sample.
     tube_radius : float, optional
         Draw the orbits as tubes of this radius. Default: plain lines.
     cmap : str or matplotlib colormap, optional
@@ -1110,7 +1129,8 @@ def pyvista_orbits(
     Raises
     ------
     ValueError
-        If ``color_by`` is neither ``"t"``, ``"classification"`` nor a variable of ``orbits``.
+        If ``color_by`` is neither ``"t"``, ``"classification"`` nor a variable of ``orbits``,
+        or if ``simplify`` is not a positive finite number or ``None``.
 
     See Also
     --------
@@ -1123,7 +1143,9 @@ def pyvista_orbits(
     ...     out.kinetic_ions.orbits, color_by="v_par", domain=phi, tube_radius=0.01
     ... ).show()
     """
-    lines = orbit_polylines(orbits, color_by=color_by, max_markers=max_markers)
+    lines = orbit_polylines(
+        orbits, color_by=color_by, max_markers=max_markers, simplify=simplify
+    )
     plotter = _plotter(plotter)
     if domain is not None:
         spatial = domain.isel(

@@ -130,7 +130,8 @@ Jacobian, differentiated numerically from `X`, `Y`, `Z`
 `orbits_3d()` draws marker orbits as lines (or tubes, with `tube_radius`),
 colored by time, by [orbit class](/plasma-plots/reference/dataset/#classify_orbits), or by
 any saved quantity such as `"v_par"` or `"weight"`. Samples where a marker has
-left the domain are dropped. Pass any field as `domain=` to draw its boundary:
+left the domain are dropped; `simplify=epsilon` thins out near-collinear points of each
+orbit for drawing, keeping its endpoints. Pass any field as `domain=` to draw its boundary:
 
 ```python
 orbits.plasma.plot.orbits_3d(color_by="classification", domain=phi.isel(t=0))

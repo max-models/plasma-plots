@@ -79,6 +79,11 @@ quantity: `x`, `y`, `z`, `v1`, `v2`, `v3`, `weight`, ...), or on a single
 
 The data behind this plot: `markers.plasma.data.trajectories(max_markers=50)` returns the marker subset as a Dataset with one `(t, marker)` variable per quantity (see [Selecting data](/plasma-plots/guides/data/)).
 
+For long saved paths, `simplify=epsilon` reduces only what is drawn: a
+Ramer–Douglas–Peucker simplification keeps the endpoints and drops samples within
+`epsilon` (in the data units of the path) of the line between their neighbours. The
+same option is available on `paths()` and `orbits_3d()`, and the dataset is unchanged.
+
 <details>
 <summary>The same plot with Plotly</summary>
 

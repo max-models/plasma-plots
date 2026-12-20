@@ -3886,7 +3886,9 @@ def prepare_orbits(orbits, *, max_markers: int = 200, required=()) -> xr.Dataset
 
 
 @rank_zero
-def plot_marker_trajectories(orbits, *, ax=None, max_markers=200, show_paths=None):
+def plot_marker_trajectories(
+    orbits, *, ax=None, max_markers=200, show_paths=None, simplify=None
+):
     """Plot a static 3-D trajectory overview.
 
     Interactive marker UI is intentionally separate. The last positions are marked with dots.
@@ -3904,6 +3906,10 @@ def plot_marker_trajectories(orbits, *, ax=None, max_markers=200, show_paths=Non
     show_paths : bool, optional
         Draw each marker's path, not only its last position. Default: ``True`` for up to 200
         markers.
+    simplify : float, optional
+        Drop path points within this tolerance (in data units) of the chord between their
+        neighbours with the Ramer-Douglas-Peucker algorithm; endpoints are kept. Default: none,
+        draw every saved sample.
 
     Returns
     -------
@@ -3914,6 +3920,7 @@ def plot_marker_trajectories(orbits, *, ax=None, max_markers=200, show_paths=Non
     --------
     >>> plot_marker_trajectories(out.orbits["ions"], max_markers=50)
     """
+    tolerance = _check_simplify(simplify)
     subset = prepare_orbits(orbits, max_markers=max_markers, required=("x", "y", "z"))
     count = subset.sizes["marker"]
     positions = np.stack(
@@ -3925,7 +3932,10 @@ def plot_marker_trajectories(orbits, *, ax=None, max_markers=200, show_paths=Non
     artists = []
     if show_paths:
         for marker in range(count):
-            artists.extend(ax.plot(*positions[:, marker].T, lw=0.8, alpha=0.5))
+            path = positions[:, marker]
+            if tolerance is not None:
+                path = path[_simplify_indices(path, tolerance)]
+            artists.extend(ax.plot(*path.T, lw=0.8, alpha=0.5))
     artists.append(ax.scatter(*positions[-1].T, s=8))
     ax.set(xlabel="X", ylabel="Y", zlabel="Z", title="Marker trajectories")
     return PlotResult(fig, ax, artists)
@@ -4260,6 +4270,54 @@ def _joined_paths(positions, samples):
     return joined[:, 0], joined[:, 1]
 
 
+def _check_simplify(simplify):
+    """The positive finite tolerance ``simplify``, or ``None``; raise ``ValueError`` otherwise."""
+    if simplify is None:
+        return None
+    if isinstance(simplify, bool) or not isinstance(
+        simplify, (int, float, np.integer, np.floating)
+    ):
+        raise ValueError("simplify must be a positive finite number or None")
+    tolerance = float(simplify)
+    if not np.isfinite(tolerance) or tolerance <= 0:
+        raise ValueError("simplify must be a positive finite number or None")
+    return tolerance
+
+
+def _simplify_indices(points, tolerance):
+    """Indices of the Ramer-Douglas-Peucker simplification of an open ``(n, dim)`` curve.
+
+    Endpoints are kept; interior points within ``tolerance`` of the chord between the kept
+    neighbours are dropped. The tolerance is in the units of ``points``.
+    """
+    path = np.asarray(points, dtype=float)
+    count = len(path)
+    if count <= 2:
+        return np.arange(count)
+    keep = np.zeros(count, dtype=bool)
+    keep[[0, -1]] = True
+    stack = [(0, count - 1)]
+    while stack:
+        first, last = stack.pop()
+        if last - first < 2:
+            continue
+        a, b = path[first], path[last]
+        chord = b - a
+        length2 = float(np.dot(chord, chord))
+        between = path[first + 1 : last]
+        rel = between - a
+        if length2 == 0:
+            distances = np.linalg.norm(rel, axis=1)
+        else:
+            t = np.clip((rel @ chord) / length2, 0.0, 1.0)
+            distances = np.linalg.norm(rel - t[:, None] * chord, axis=1)
+        k = int(np.argmax(distances))
+        if distances[k] > tolerance:
+            keep[first + 1 + k] = True
+            stack.extend(((first, first + 1 + k), (first + 1 + k, last)))
+    return np.flatnonzero(keep)
+
+
 ORBIT_CLASS_COLORS = {"passing": "C0", "trapped": "C1", "lost": "0.55"}
 
 
@@ -4511,6 +4569,7 @@ def plot_marker_paths(
     t=0,
     ax=None,
     cmap="viridis",
+    simplify=None,
 ):
     """Paths of a few markers in a plane, with their start (circle) and end (cross).
 
@@ -4545,6 +4604,10 @@ def plot_marker_paths(
         The axes to draw into. Default: a new figure.
     cmap : str or matplotlib.colors.Colormap, optional
         The colormap the path colors are taken from. Default: ``"viridis"``.
+    simplify : float, optional
+        Drop path points within this tolerance (in data units of ``x`` and ``y``) of the chord
+        between their neighbours with the Ramer-Douglas-Peucker algorithm; endpoints are kept.
+        Default: none, draw every saved sample.
 
     Returns
     -------
@@ -4560,6 +4623,7 @@ def plot_marker_paths(
     ...     background=psi,
     ... )
     """
+    tolerance = _check_simplify(simplify)
     subset = prepare_orbits(
         orbits, max_markers=orbits.sizes["marker"], required=(x, y)
     ).transpose("t", "marker", ...)
@@ -4598,9 +4662,15 @@ def plot_marker_paths(
         keep = np.flatnonzero(alive[:, marker])
         if keep.size == 0:
             continue
+        x_path, y_path = xs[keep, marker], ys[keep, marker]
+        if tolerance is not None:
+            simplify_path = _simplify_indices(
+                np.column_stack((x_path, y_path)), tolerance
+            )
+            x_path, y_path = x_path[simplify_path], y_path[simplify_path]
         artists += ax.plot(
-            xs[keep, marker],
-            ys[keep, marker],
+            x_path,
+            y_path,
             color=color,
             lw=2,
             label=_marker_label(subset, marker),

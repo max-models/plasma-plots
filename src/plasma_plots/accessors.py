@@ -2286,6 +2286,7 @@ class ArrayPlots(_ArrayAccessor):
         *,
         max_markers: int = 200,
         show_paths: bool | None = None,
+        simplify: float | None = None,
         ax=None,
         backend: Backend | None = None,
     ):
@@ -2313,7 +2314,11 @@ class ArrayPlots(_ArrayAccessor):
         from .plotting import plot_marker_trajectories
 
         return plot_marker_trajectories(
-            self._array, ax=ax, max_markers=max_markers, show_paths=show_paths
+            self._array,
+            ax=ax,
+            max_markers=max_markers,
+            show_paths=show_paths,
+            simplify=simplify,
         )
 
     @with_backend
@@ -5600,6 +5605,7 @@ class DatasetPlots:
         *,
         max_markers: int = 200,
         show_paths: bool | None = None,
+        simplify: float | None = None,
         ax=None,
         backend: Backend | None = None,
     ):
@@ -5631,7 +5637,11 @@ class DatasetPlots:
         from .plotting import plot_marker_trajectories
 
         return plot_marker_trajectories(
-            self._plasma_data(), ax=ax, max_markers=max_markers, show_paths=show_paths
+            self._plasma_data(),
+            ax=ax,
+            max_markers=max_markers,
+            show_paths=show_paths,
+            simplify=simplify,
         )
 
     @with_backend
@@ -5833,6 +5843,7 @@ class DatasetPlots:
         background: xr.DataArray | None = None,
         background_options: dict | None = None,
         t=0,
+        simplify: float | None = None,
         ax=None,
         backend: Backend | None = None,
     ):
@@ -5873,6 +5884,7 @@ class DatasetPlots:
             background=background,
             background_options=background_options,
             t=t,
+            simplify=simplify,
             ax=ax,
         )
 
@@ -6008,6 +6020,7 @@ class DatasetPlots:
         *,
         color_by: str = "t",
         max_markers: int = 200,
+        simplify: float | None = None,
         tube_radius: float | None = None,
         cmap=None,
         domain: xr.DataArray | None = None,
@@ -6040,6 +6053,7 @@ class DatasetPlots:
             self._dataset,
             color_by=color_by,
             max_markers=max_markers,
+            simplify=simplify,
             tube_radius=tube_radius,
             cmap=cmap,
             domain=domain,

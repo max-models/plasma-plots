@@ -165,7 +165,7 @@ Plots of one array, as array.plasma.plot.<kind>(...).
   - e.g. `vorticity.plasma.plot.animation(alongside=[density], eta3=0)`
 - `array.plasma.plot.frames(directory, *, x=None, y=None, sweep='t', coords='logical', plane='XY', vmin=None, vmax=None, shared_clim=True, cmap=None, equal_aspect=None, title=None, symmetric=False, robust=False, levels=None, fill=True, overlays=None, xlabel=None, ylabel=None, colorbar_label=None, step=1, prefix='frame', dpi=110, **selection)`: Export the sweep as PNG frames.
   - e.g. `phi.plasma.plot.frames("frames", x="eta1", y="eta2", eta3=0, step=5)`
-- `array.plasma.plot.trajectories(*, max_markers=200, show_paths=None, ax=None, backend=None)`: Plot the three-dimensional paths of saved markers, for an orbit product.
+- `array.plasma.plot.trajectories(*, max_markers=200, show_paths=None, simplify=None, ax=None, backend=None)`: Plot the three-dimensional paths of saved markers, for an orbit product.
 - `array.plasma.plot.poincare(*, seeds=8, turns=None, section=None, coords='physical', color_by='line', islands=False, boundary=None, ax=None, backend=None, **selection)`: Trace field lines of this vector field and plot their Poincaré section.
   - e.g. `B.plasma.plot.poincare(seeds=12, turns=100, t=-1)`
   - e.g. `B.plasma.plot.poincare(color_by="classification", islands=True, t=-1)`
@@ -365,7 +365,7 @@ Plots of one dataset, as dataset.plasma.plot.<kind>(...).
   - e.g. `phi.plasma.analysis.time_fft(detrend=True).plasma.plot.power_spectrum(peaks=2)`
 - `dataset.plasma.plot.cross_spectrum(*, omega_max=None, backend=None)`: Plot the magnitude, coherence and phase of a cross_spectrum Dataset.
   - e.g. `u.plasma.analysis.cross_spectrum(b, dims="eta3").plasma.plot.cross_spectrum(omega_max=1.5)`
-- `dataset.plasma.plot.trajectories(*, max_markers=200, show_paths=None, ax=None, backend=None)`: Plot the three-dimensional paths of saved markers, for an orbits product.
+- `dataset.plasma.plot.trajectories(*, max_markers=200, show_paths=None, simplify=None, ax=None, backend=None)`: Plot the three-dimensional paths of saved markers, for an orbits product.
   - e.g. `orbits.plasma.plot.trajectories(max_markers=200)`
 - `dataset.plasma.plot.scatter(*, x, y, color=None, ax=None, cmap=None, s=8, color_at=None, background=None, background_options=None, equal_aspect=None, backend=None, **selection)`: Scatter two marker variables, optionally colored by a third (e.g. density or a tracer).
   - e.g. `markers.plasma.plot.scatter(x="x", y="y", color="density", t=-1)`
@@ -376,7 +376,7 @@ Plots of one dataset, as dataset.plasma.plot.<kind>(...).
 - `dataset.plasma.plot.animation(*, x, y, color=None, color_at=None, background=None, background_options=None, step=1, max_frames=None, interval=100, s=8, cmap=None, trail=None, paths=False, aspect='equal', backend=None)`: Animate the markers moving over time, optionally over a field animated in sync.
   - e.g. `markers.plasma.plot.animation(x="x", y="y", color="density", background=n, step=2)`
   - e.g. `orbits.plasma.plot.animation(x="R", y="z", color="classification", trail=300, paths=True, background=psi)`
-- `dataset.plasma.plot.paths(*, x='x', y='y', markers=6, near=None, background=None, background_options=None, t=0, ax=None, backend=None)`: Plot the paths of a few markers in a plane, with start and end markers.
+- `dataset.plasma.plot.paths(*, x='x', y='y', markers=6, near=None, background=None, background_options=None, t=0, simplify=None, ax=None, backend=None)`: Plot the paths of a few markers in a plane, with start and end markers.
   - e.g. `orbits.plasma.plot.paths(markers=4, background=psi.isel(t=0))`
 - `dataset.plasma.plot.poloidal(*, color_by='classification', max_markers=200, boundary=None, ax=None, backend=None)`: Plot orbits projected onto the poloidal plane (R against z).
   - e.g. `orbits.plasma.plot.poloidal(boundary=field)`
@@ -385,7 +385,7 @@ Plots of one dataset, as dataset.plasma.plot.<kind>(...).
   - e.g. `orbits.plasma.plot.orbit_grid(markers=[3, 17, 42])`
 - `dataset.plasma.plot.quantities(*, quantities=('v_par', 'mu'), markers=6, drift_of=('mu',), backend=None)`: Plot saved orbit quantities over time for a few markers.
   - e.g. `orbits.plasma.plot.quantities(markers=4)`
-- `dataset.plasma.plot.orbits_3d(*, color_by='t', max_markers=200, tube_radius=None, cmap=None, domain=None, title=None, plotter=None)`: Draw PyVista 3-D orbit lines, colored by "t", "classification" or any variable.
+- `dataset.plasma.plot.orbits_3d(*, color_by='t', max_markers=200, simplify=None, tube_radius=None, cmap=None, domain=None, title=None, plotter=None)`: Draw PyVista 3-D orbit lines, colored by "t", "classification" or any variable.
   - e.g. `orbits.plasma.plot.orbits_3d(color_by="classification", domain=phi.isel(t=0)).show()`
 - `dataset.plasma.plot.boundary_sections(*, planes=5, ax=None, cmap='viridis', title=None, backend=None)`: Plot this plasma surface's cross-sections in (R, Z) at several toroidal angles.
   - e.g. `plasma = plasma_plots.from_boundary(boundary)`
