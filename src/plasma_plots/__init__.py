@@ -110,12 +110,13 @@ What is where
   reads the particles as a marker Dataset (``x``, ``px``, ``vx``, ``weighting``, ``species``,
   in SI units, over ``marker`` and ``t``) for ``phase_space`` and ``scatter``;
   ``plasma_plots.openpmd_meshes(path, iteration=-1)`` the mesh records on their grids.
-* plasma-data's layouts (the max-models output format, field maps and beam markers):
-  ``plasma_plots.from_plasma_data("run.nc")`` attaches the physical coordinates, units and labels
-  (``.plasma`` does it too); ``run.plasma.plot.overview()``, ``.density()``, ``.fields()`` and
-  ``.scalars()`` draw a whole run, ``run.plasma.data.markers()`` its marker samples in the
-  layout of ``phase_space`` and ``trajectories``, and a ``FieldMap`` is read through
-  ``from_plasma_data(field_map)`` (see the "plasma-data output" guide).
+* plasma-data's layouts (the max-models output format, field maps, beam markers and the
+  mapped-grid layout of PolarFEEC/PolarMHD/PolarPIC): ``plasma_plots.from_plasma_data("run.nc")``
+  attaches the physical coordinates, units and labels (``.plasma`` does it too);
+  ``run.plasma.plot.overview()``, ``.density()``, ``.fields()`` and ``.scalars()`` draw a whole
+  run, ``run.plasma.data.markers()`` its marker samples in the layout of ``phase_space`` and
+  ``trajectories``, and a ``FieldMap`` is read through ``from_plasma_data(field_map)`` (see the
+  "plasma-data output" and "Polar plasma plots" guides).
 * Stellarator coils (CoilStellaration, DESC): ``plasma_plots.from_coilset(coilset)`` expands a
   coilset into every coil over ``(coil, s)`` with ``current``, ``length`` and ``curvature``;
   ``plasma_plots.from_boundary(boundary)`` evaluates a ConStellaration boundary (with its

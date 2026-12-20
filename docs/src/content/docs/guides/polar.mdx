@@ -1,0 +1,79 @@
+---
+title: Polar plasma plots
+description: "PolarFEEC, PolarMHD and PolarPIC fields and markers on flux coordinates: poloidal planes, flux surfaces, spectra and markers."
+---
+
+import fig_plane from '../../../assets/figures/polar_plane.png';
+import fig_surface from '../../../assets/figures/polar_surface.png';
+import fig_markers from '../../../assets/figures/polar_markers.png';
+import fig_iota from '../../../assets/figures/polar_iota.png';
+
+PolarFEEC, PolarMHD and PolarPIC work on logical flux coordinates `(rho, theta, zeta)`
+mapped into physical space. Their Python drivers write datasets in plasma-data's
+`max-models-mapped-grid-1.0` layout and plasma-plots reads them by their `Conventions`
+attribute, the same way as [GVEC](/plasma-plots/guides/gvec/) and
+[DESC](/plasma-plots/guides/desc/) evaluations:
+
+```python
+import plasma_plots
+
+ds = plasma_plots.from_plasma_data("polar_grid.nc")
+ds.mod_B.plasma.plot.slice(
+    coords="physical",
+    plane="RZ",
+    zeta=0.0,
+    overlays={"coordinate_lines": {"rho": 4, "theta": 12}},
+)
+```
+
+The Dataset has `rho`, `theta` and `zeta` dimensions (a subset for 2-D disks and radial
+profiles), the mapped coordinates `X`, `Y` and `Z`, the angles' `period` and the global
+`nfp`; vectors live along `component` and are Cartesian. plasma-plots keeps all of that,
+adds labels and units where they are missing, and treats the data as any other mapped
+flux-coordinate grid: physical `RZ` planes, coordinate lines, flux surfaces, gradients,
+mode spectra and 3-D views all work.
+
+![Magnetic field strength in a poloidal plane of a mapped stellarator-like grid, with flux surfaces and poloidal angle lines](../../../assets/figures/polar_plane.png)
+
+## A flux surface
+
+On a surface `rho = const`, the toroidal and poloidal angles are the natural axes. The
+`nfp` and the angles' `period` give the mode spectrum the full-torus mode numbers:
+
+```python
+ds.mod_B.plasma.plot.slice(x="theta", y="zeta", rho=0.8, levels=8)
+spectrum = ds.mod_B.plasma.analysis.mode_spectrum()
+```
+
+![Field strength on the flux surface rho = 0.8 over the poloidal and toroidal angles](../../../assets/figures/polar_surface.png)
+
+## Profiles and rational surfaces
+
+Profiles such as `iota` live on `rho`; `rationals=` marks the rational surfaces of the
+rotational transform:
+
+```python
+ds.iota.plasma.plot.lineout(rationals=4)
+```
+
+![The rotational transform profile with its low-order rational surfaces marked](../../../assets/figures/polar_iota.png)
+
+## Markers
+
+Marker samples in the mapped-grid layout carry logical positions `sample_rho`,
+`sample_theta` and `sample_zeta`, velocities `sample_vx`, `sample_vy` and `sample_vz`,
+weights and ids. `.plasma.data.markers()` converts them to plasma-plots' marker layout
+(`rho`, `theta`, `zeta`, `vx`, `weighting`, `species`), so the particle plots work
+directly:
+
+```python
+markers = ds.plasma.data.markers(snapshot=0)
+markers.plasma.plot.phase_space(x="rho", v="vx", species="species")
+ds.plasma.plot.phase_space(x="rho", v="vx", species="species", t=-1)
+```
+
+![Marker samples in the flux label--radial velocity plane, one colour per species](../../../assets/figures/polar_markers.png)
+
+The figures on this page come from a synthetic fixture in the layout
+(`scripts/generate_polar_figures.py`), so they do not need Julia or a polarplasma
+installation.

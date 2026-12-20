@@ -46,11 +46,13 @@ CONVENTIONS = {
     "max-models-output": (1,),
     "max-models-field-map": (1,),
     "max-models-beam-markers": (2,),
+    "max-models-mapped-grid": (1,),
 }
 
 _CONVENTION = re.compile(r"^(max-models-[a-z][a-z-]*?)-(\d+)\.(\d+)$")
 _SPATIAL = ("x", "y", "z")
-_SAMPLE = re.compile(r"sample_(v?)([xyz])")
+_MAPPED_SPATIAL = ("rho", "theta", "zeta")
+_SAMPLE = re.compile(r"sample_(v?)([xyz]|rho|theta|zeta)")
 _FLUX = re.compile(r"flux_([xyz])")
 _MOMENT = re.compile(r"moment_([xyz]{2,})")
 _ELECTRIC = re.compile(r"e_field_([xyz])")
@@ -77,6 +79,20 @@ _LABELS = {
     "marker": ("marker", "marker"),
     "component": ("component", "component"),
     "iteration": ("iteration", "iteration"),
+    "rho": ("normalized toroidal flux radius", r"$\rho$"),
+    "theta": ("poloidal angle", r"$\theta$"),
+    "zeta": ("toroidal angle", r"$\zeta$"),
+    "B": ("magnetic field", r"$\mathbf{B}$"),
+    "mod_B": ("magnetic field strength", r"$|B|$"),
+    "u": ("velocity", r"$\mathbf{u}$"),
+    "b": ("magnetic perturbation", r"$\mathbf{b}$"),
+    "iota": ("rotational transform", r"$\iota$"),
+    "p": ("pressure", r"$p$"),
+    "Phi": ("toroidal flux / 2 pi", r"$\Phi$"),
+    "chi": ("poloidal flux / 2 pi", r"$\chi$"),
+    "rho_weight": ("radial quadrature weight", r"$w_\rho$"),
+    "theta_weight": ("poloidal quadrature weight", r"$w_\theta$"),
+    "zeta_weight": ("toroidal quadrature weight", r"$w_\zeta$"),
 }
 
 
@@ -89,6 +105,16 @@ def _parsed(conventions: str) -> tuple[str, int] | None:
     if prefix not in CONVENTIONS:
         return None
     return prefix, int(major)
+
+
+def _is_mapped(data: xr.Dataset) -> bool:
+    """Whether ``data`` carries the mapped-grid layout's Conventions prefix."""
+    conventions = (
+        data.attrs.get("Conventions") if isinstance(data, xr.Dataset) else None
+    )
+    return isinstance(conventions, str) and conventions.startswith(
+        "max-models-mapped-grid-"
+    )
 
 
 def is_plasma_data(data: xr.Dataset) -> bool:
@@ -141,7 +167,7 @@ def plasma_data_kind(data: xr.Dataset) -> str:
     if parsed is None:
         raise ValueError(
             "not a plasma-data dataset: expected the Conventions attribute of the output, "
-            f"field-map or beam-markers layout ({', '.join(CONVENTIONS)})"
+            f"field-map, beam-markers or mapped-grid layout ({', '.join(CONVENTIONS)})"
         )
     return parsed[0].removeprefix("max-models-")
 
@@ -182,19 +208,23 @@ def _device_axes(data: xr.Dataset) -> dict[str, tuple[str, float]]:
 
 
 def _spatial(data: xr.Dataset) -> list[str]:
-    """The spatial dimensions of ``data``, in ``x, y, z`` order.
+    """The spatial dimensions of ``data``, in their canonical order.
 
+    Mapped grids use ``rho``, ``theta``, ``zeta``; the other layouts use ``x``, ``y``, ``z``.
     Only dimensions a data variable lives on count: a coordinate of its own (a stray ``z``
     axis on a 2-D run) is not a spatial dimension of the fields.
     """
     used = {dim for variable in data.data_vars.values() for dim in variable.dims}
     if not used:
         used = set(data.dims)
-    return [dim for dim in _SPATIAL if dim in used]
+    axes = _MAPPED_SPATIAL if _is_mapped(data) else _SPATIAL
+    return [dim for dim in axes if dim in used]
 
 
 def _physical(data: xr.Dataset) -> dict[str, xr.DataArray]:
     """The ``X``, ``Y``, ``Z`` coordinates over the spatial dimensions."""
+    if _is_mapped(data):
+        return {}
     spatial = _spatial(data)
     if not spatial:
         return {}
@@ -230,10 +260,11 @@ def _label_variable(name: str) -> tuple[str, str] | None:
     match = _SAMPLE.fullmatch(name)
     if match is not None:
         axis = match.group(2)
+        tex = {"rho": r"\rho", "theta": r"\theta", "zeta": r"\zeta"}.get(axis, axis)
         return (
-            ("velocity", rf"$v_{{{axis}}}$")
+            ("velocity", rf"$v_{{{tex}}}$")
             if match.group(1)
-            else ("position", rf"${axis}$")
+            else ("position", f"${tex}$")
         )
     match = _FLUX.fullmatch(name)
     if match is not None:
@@ -280,6 +311,25 @@ def _add_frame_labels(data: xr.Dataset) -> xr.Dataset:
 
 def _decorate(data: xr.Dataset) -> xr.Dataset:
     """Attach the physical coordinates, labels and frame labels to a plasma-data dataset."""
+    if _is_mapped(data):
+        spatial = _spatial(data)
+        if spatial:
+            missing = [axis for axis in "XYZ" if axis not in data.coords]
+            if missing:
+                raise ValueError(
+                    "a mapped-grid dataset needs the mapped coordinates X, Y and Z; "
+                    f"missing {missing}"
+                )
+            for axis in "XYZ":
+                attrs = data[axis].attrs
+                data[axis].attrs = {
+                    **attrs,
+                    "units": attrs.get("units", "m"),
+                    "long_name": attrs.get(
+                        "long_name", {"X": "x", "Y": "y", "Z": "z"}[axis]
+                    ),
+                    "label": attrs.get("label", f"${axis}$"),
+                }
     coordinates = _physical(data)
     if coordinates:
         data = data.assign_coords(coordinates)
@@ -302,7 +352,8 @@ def from_plasma_data(source) -> xr.Dataset:
     -------
     xarray.Dataset
         The dataset, in memory, with ``X``, ``Y`` and ``Z`` over its spatial dimensions and
-        ``label``/``long_name`` on the known variables and coordinates. Calling
+        ``label``/``long_name`` on the known variables and coordinates. A mapped-grid
+        dataset keeps its flux coordinates and mapped geometry. Calling
         :func:`from_plasma_data` again changes nothing.
 
     Raises
@@ -339,7 +390,7 @@ def from_plasma_data(source) -> xr.Dataset:
     if not is_plasma_data(data):
         raise ValueError(
             "not a plasma-data dataset: expected the Conventions attribute of the output, "
-            f"field-map or beam-markers layout ({', '.join(CONVENTIONS)})"
+            f"field-map, beam-markers or mapped-grid layout ({', '.join(CONVENTIONS)})"
         )
     _check_version(data)
     return _decorate(data.copy())
@@ -391,7 +442,9 @@ def _samples(
     renames.update({"sample_id": "id", "sample_weight": "weighting"})
     data = data.rename({old: new for old, new in renames.items() if old in data})
 
-    positions = [name for name in ("x", "y", "z") if name in data]
+    positions = [
+        name for name in ("x", "y", "z", "rho", "theta", "zeta") if name in data
+    ]
     speeds = [name for name in ("vx", "vy", "vz") if name in data]
     valid = None
     if "id" in data:
@@ -556,7 +609,9 @@ def _field_panels(
     for name, variable in data.data_vars.items():
         if not _is_field(str(name), variable):
             continue
-        dims = [dim for dim in variable.dims if dim in _SPATIAL]
+        if "component" in variable.dims:
+            continue
+        dims = [dim for dim in variable.dims if dim in spatial]
         if len(dims) < 2 or not set(dims) >= {x, y}:
             continue
         field = variable
