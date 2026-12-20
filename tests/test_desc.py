@@ -72,7 +72,15 @@ def test_the_layout(ev):
         ev["|B|"].attrs["label"] == r"$|\mathbf{B}|$"
         and ev["|B|"].attrs["units"] == r"$\mathrm{T}$"
     )
-    assert "units" not in ev.iota.attrs  # dimensionless
+    assert ev.iota.attrs["units"] == "1"  # dimensionless
+
+
+def test_the_layout_is_a_plasma_data_mapped_grid(ev):
+    plasma_data = pytest.importorskip("plasma_data")
+    assert ev.attrs["Conventions"] == "max-models-mapped-grid-1.0"
+    assert plasma_data.validate_mapped_grid(ev) == []
+    for key in ("code", "code_version", "git_hash", "parameters", "created"):
+        assert key in ev.attrs
 
 
 def test_the_angle_coordinates_have_a_period(w7x, ev):
@@ -142,6 +150,8 @@ def test_a_pest_grid(w7x, ev):
         sfl="pest",
     )
     assert pest["|B|"].dims == ("rho", "theta_P", "zeta")
+    plasma_data = pytest.importorskip("plasma_data")
+    assert plasma_data.validate_mapped_grid(pest) == []
     assert pest.theta_P.dims == (
         "theta_P",
     )  # "theta_PEST" among the names doesn't replace it

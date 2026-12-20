@@ -36,7 +36,9 @@ ev["|B|"].plasma.plot.slice(coords="physical", plane="RZ", zeta=0.0)
 Every figure on this page comes from the equilibria that DESC ships with (`desc.examples`), made
 while the docs are built (`scripts/generate_desc_figures.py`, at the end of the page). Evaluating
 needs DESC (`pip install desc-opt`, or `pip install "plasma-plots[desc]"`); the Dataset it returns
-does not, and `ev.to_netcdf("w7x.nc")` saves it for plotting elsewhere.
+does not, and `ev.to_netcdf("w7x.nc")` saves it for plotting elsewhere. It follows plasma-data's
+mapped-grid layout (`max-models-mapped-grid-1.0`), so `plasma_data.validate_mapped_grid(ev)` is
+empty and `plasma_data.write_mapped_grid(ev, "w7x.nc")` stores it with its provenance.
 
 ## Reading DESC's quantities
 
@@ -51,7 +53,7 @@ field period `[0, 2π/nfp)`) or the values themselves, which may cover the whole
 | vectors (`"B"`, `"J"`, ...) in cylindrical `(R, φ, Z)` components | Cartesian components along `component`, as for Struphy's and GVEC's vectors |
 | profiles (`"iota"`, `"p"`, `"D_Mercier"`) and global quantities (`"V"`) | variables over `rho` alone, and scalars |
 | `"theta_PEST"` | the coordinate `theta_P`, for lines of constant PEST angle |
-| `label`, `units`, `description` of DESC's list of variables | `label` (`$\iota$`), `units` and `long_name`, for axes and color bars |
+| `label`, `units`, `description` of DESC's list of variables | `label` (`$\iota$`), `units` (`"1"` when dimensionless) and `long_name`, for axes and color bars |
 | `eq.NFP` | the `nfp` attribute; the angles get a `period` (2π, 2π/nfp) |
 
 The variables keep DESC's names, so `ev["|B|"]` and `ev["sqrt(g)"]` (DESC's Jacobian); names

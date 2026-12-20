@@ -81,6 +81,7 @@ _LABELS = {
     "iteration": ("iteration", "iteration"),
     "rho": ("normalized toroidal flux radius", r"$\rho$"),
     "theta": ("poloidal angle", r"$\theta$"),
+    "theta_P": ("PEST poloidal angle", r"$\theta_P$"),
     "zeta": ("toroidal angle", r"$\zeta$"),
     "B": ("magnetic field", r"$\mathbf{B}$"),
     "mod_B": ("magnetic field strength", r"$|B|$"),
@@ -217,7 +218,11 @@ def _spatial(data: xr.Dataset) -> list[str]:
     used = {dim for variable in data.data_vars.values() for dim in variable.dims}
     if not used:
         used = set(data.dims)
-    axes = _MAPPED_SPATIAL if _is_mapped(data) else _SPATIAL
+    if _is_mapped(data):
+        poloidal = "theta_P" if "theta_P" in used or "theta_P" in data.dims else "theta"
+        axes = ("rho", poloidal, "zeta")
+    else:
+        axes = _SPATIAL
     return [dim for dim in axes if dim in used]
 
 

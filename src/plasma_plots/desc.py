@@ -16,10 +16,14 @@ flux coordinates, ``eq.compute(names, grid)``, and returns flat arrays over the 
 * profiles (DESC's quantities over ``rho`` only) are over ``rho``, and global quantities such as
   ``"V"`` are scalars;
 * each quantity keeps DESC's name (``ds["|B|"]``) and gets DESC's LaTeX ``label``, its ``units``
-  and its description as ``long_name``;
+  (``"1"`` when dimensionless) and its description as ``long_name``;
 * the angles get a ``period`` attribute (2π, and 2π/nfp toroidally), from which the mode spectra
   take their periods and full-torus mode numbers, and the ``coordinate_lines`` overlay its lines;
-* the number of field periods is the ``nfp`` attribute of the Dataset and of every variable.
+* the number of field periods is the ``nfp`` attribute of the Dataset and of every variable;
+* the Dataset follows plasma-data's mapped-grid layout (``max-models-mapped-grid-1.0``):
+  ``Conventions``, provenance, the coordinate units, the mapped ``X``, ``Y``, ``Z`` and the
+  PEST angle ``theta_P`` as an alternative poloidal dimension, so it validates with
+  :func:`plasma_data.validate_mapped_grid` and stores with :func:`plasma_data.write_mapped_grid`.
 
 Integrals over the grid cover the sampled toroidal range, one field period by default, as for
 GVEC: multiply by nfp for the device. DESC's Jacobian is ``"sqrt(g)"``. Unlike GVEC's, the
@@ -47,9 +51,14 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
+from datetime import datetime, timezone
+from importlib import metadata
 
 import numpy as np
 import xarray as xr
+
+#: The plasma-data layout of the Dataset; see :func:`plasma_data.mapped_grid.mapped_grid`.
+MAPPED_GRID_CONVENTIONS = "max-models-mapped-grid-1.0"
 
 #: The quantities every evaluation computes, for the coordinates and the vector components.
 GEOMETRY = ("X", "Y", "Z", "phi", "rho", "zeta")
@@ -75,12 +84,27 @@ def _label(latex: str) -> str:
     return "$" + latex.replace(r"\text{", r"\mathrm{") + "$"
 
 
-def _units(latex: str) -> str | None:
-    """DESC's units (``"A \\cdot m^{-2}"``, ``"~"`` for none) as a mathtext string, or ``None``."""
+def _units(latex: str) -> str:
+    """DESC's units (``"A \\cdot m^{-2}"``, ``"~"`` for none) as a mathtext string, ``"1"`` dimensionless."""
     latex = latex.strip()
     if latex in ("", "~"):
-        return None
+        return "1"
     return "$\\mathrm{" + latex + "}$"
+
+
+def _provenance() -> dict[str, str]:
+    """The provenance attributes of a Dataset written by this package."""
+    try:
+        code_version = metadata.version("plasma-plots")
+    except (metadata.PackageNotFoundError, ValueError):
+        code_version = "unknown"
+    return {
+        "code": "plasma-plots",
+        "code_version": code_version,
+        "git_hash": "unknown",
+        "parameters": "",
+        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
 
 
 def _grid(eq, rho, theta, zeta, sfl):
@@ -235,7 +259,11 @@ def from_desc(
         "rho": (
             "rho",
             rho,
-            {"label": r"$\rho$", "long_name": "normalized toroidal flux radius"},
+            {
+                "label": r"$\rho$",
+                "long_name": "normalized toroidal flux radius",
+                "units": "1",
+            },
         ),
         dims[1]: (
             dims[1],
@@ -244,6 +272,7 @@ def from_desc(
                 "label": r"$\theta$" if sfl is None else r"$\theta_P$",
                 "long_name": "poloidal angle" if sfl is None else "PEST poloidal angle",
                 "period": 2 * np.pi,
+                "units": "rad",
             },
         ),
         "zeta": (
@@ -253,10 +282,19 @@ def from_desc(
                 "label": r"$\zeta$",
                 "long_name": "toroidal angle",
                 "period": 2 * np.pi / nfp,
+                "units": "rad",
             },
         ),
         **{
-            axis: (dims, field(values[axis]), {"label": f"${axis}$", "units": "m"})
+            axis: (
+                dims,
+                field(values[axis]),
+                {
+                    "label": f"${axis}$",
+                    "long_name": axis.lower(),
+                    "units": "m",
+                },
+            )
             for axis in "XYZ"
         },
     }
@@ -268,6 +306,7 @@ def from_desc(
                 "label": r"$\theta$",
                 "long_name": "DESC poloidal angle",
                 "period": 2 * np.pi,
+                "units": "rad",
             },
         )
     phi = field(values["phi"])
@@ -279,9 +318,8 @@ def from_desc(
             "label": _label(entry["label"]),
             "long_name": entry["description"],
             "nfp": nfp,
+            "units": _units(entry["units"]),
         }
-        if (units := _units(entry["units"])) is not None:
-            attrs["units"] = units
         value = values[name]
         if name in GRID_QUANTITIES:
             if (
@@ -290,7 +328,12 @@ def from_desc(
                 coords[GRID_QUANTITIES[name]] = (
                     dims,
                     field(value),
-                    {"label": r"$\theta_P$", "period": 2 * np.pi},
+                    {
+                        "label": r"$\theta_P$",
+                        "long_name": "PEST poloidal angle",
+                        "period": 2 * np.pi,
+                        "units": "rad",
+                    },
                 )
         elif entry["dim"] == 0 or np.ndim(value) == 0:
             variables[name] = ((), float(np.squeeze(value)), attrs)
@@ -310,4 +353,12 @@ def from_desc(
             variables[name] = (dims, field(value), attrs)
     if any(dims_[:1] == ("component",) for dims_, *_ in variables.values()):
         coords["component"] = ("component", CARTESIAN)
-    return xr.Dataset(variables, coords=coords, attrs={"nfp": nfp})
+    return xr.Dataset(
+        variables,
+        coords=coords,
+        attrs={
+            "nfp": nfp,
+            "Conventions": MAPPED_GRID_CONVENTIONS,
+            **_provenance(),
+        },
+    )
