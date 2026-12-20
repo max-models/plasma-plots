@@ -109,7 +109,9 @@ def _parsed(conventions: str) -> tuple[str, int] | None:
 
 def _is_mapped(data: xr.Dataset) -> bool:
     """Whether ``data`` carries the mapped-grid layout's Conventions prefix."""
-    conventions = data.attrs.get("Conventions") if isinstance(data, xr.Dataset) else None
+    conventions = (
+        data.attrs.get("Conventions") if isinstance(data, xr.Dataset) else None
+    )
     return isinstance(conventions, str) and conventions.startswith(
         "max-models-mapped-grid-"
     )
@@ -258,9 +260,7 @@ def _label_variable(name: str) -> tuple[str, str] | None:
     match = _SAMPLE.fullmatch(name)
     if match is not None:
         axis = match.group(2)
-        tex = {"rho": r"\rho", "theta": r"\theta", "zeta": r"\zeta"}.get(
-            axis, axis
-        )
+        tex = {"rho": r"\rho", "theta": r"\theta", "zeta": r"\zeta"}.get(axis, axis)
         return (
             ("velocity", rf"$v_{{{tex}}}$")
             if match.group(1)
@@ -325,7 +325,9 @@ def _decorate(data: xr.Dataset) -> xr.Dataset:
                 data[axis].attrs = {
                     **attrs,
                     "units": attrs.get("units", "m"),
-                    "long_name": attrs.get("long_name", {"X": "x", "Y": "y", "Z": "z"}[axis]),
+                    "long_name": attrs.get(
+                        "long_name", {"X": "x", "Y": "y", "Z": "z"}[axis]
+                    ),
                     "label": attrs.get("label", f"${axis}$"),
                 }
     coordinates = _physical(data)

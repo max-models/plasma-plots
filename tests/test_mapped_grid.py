@@ -155,9 +155,7 @@ def test_mapped_grid_is_recognised_and_decorated():
 
 def test_raw_mapped_grid_plots_without_a_conversion():
     raw = _mapped()
-    result = raw.mod_B.plasma.plot.slice(
-        coords="physical", plane="RZ", zeta=0.0
-    )
+    result = raw.mod_B.plasma.plot.slice(coords="physical", plane="RZ", zeta=0.0)
     assert result.ax is not None
     assert result.ax.get_xlabel().startswith("X") or result.ax.get_xlabel().startswith(
         "R"
