@@ -179,6 +179,49 @@ def test_marker_paths_pick_markers_by_starting_point():
     assert len(path.get_xdata()) == 3  # samples after leaving are dropped
 
 
+def curved_orbits(n_t=201):
+    t = np.linspace(0, 1, n_t)
+    x = np.column_stack([t, t])
+    wobble = 0.01 * np.sin(2 * np.pi * t)
+    z = 0.01 * np.cos(2 * np.pi * t)
+    return xr.Dataset(
+        {
+            "x": (("t", "marker"), x),
+            "y": (("t", "marker"), np.column_stack([wobble, wobble])),
+            "z": (("t", "marker"), np.column_stack([z, z])),
+        },
+        coords={"t": t, "marker": [0, 1]},
+    )
+
+
+def test_simplify_marker_paths_keeps_endpoints_and_drops_points():
+    orbits = curved_orbits()
+    full = orbits.plasma.plot.paths(markers=[0])
+    simplified = orbits.plasma.plot.paths(markers=[0], simplify=0.05)
+    full_line = next(line for line in full.ax.lines if line.get_label() == "marker 0")
+    line = next(line for line in simplified.ax.lines if line.get_label() == "marker 0")
+    assert 2 <= len(line.get_xdata()) < len(full_line.get_xdata())
+    assert line.get_xdata()[0] == full_line.get_xdata()[0]
+    assert line.get_xdata()[-1] == full_line.get_xdata()[-1]
+    with pytest.raises(ValueError, match="simplify"):
+        orbits.plasma.plot.paths(markers=[0], simplify=0)
+
+
+def test_simplify_marker_trajectories_drops_path_points():
+    orbits = curved_orbits()
+    full = orbits.plasma.plot.trajectories(max_markers=1, show_paths=True)
+    simplified = orbits.plasma.plot.trajectories(
+        max_markers=1, show_paths=True, simplify=0.05
+    )
+    assert (
+        2 <= len(simplified.ax.lines[0].get_xdata()) < len(full.ax.lines[0].get_xdata())
+    )
+    assert simplified.ax.lines[0].get_xdata()[0] == full.ax.lines[0].get_xdata()[0]
+    assert simplified.ax.lines[0].get_xdata()[-1] == full.ax.lines[0].get_xdata()[-1]
+    with pytest.raises(ValueError, match="simplify"):
+        orbits.plasma.plot.trajectories(max_markers=1, simplify=-1)
+
+
 def test_gradient_on_a_torus_and_in_a_plane():
     e1, e2, e3 = np.linspace(0, 1, 12), np.linspace(0, 1, 25), np.linspace(0, 1, 25)
     E1, E2, E3 = np.meshgrid(e1, e2, e3, indexing="ij")

@@ -330,6 +330,29 @@ def test_orbit_polylines_drop_lost_samples_and_color_by_class():
         p3.orbit_polylines(orbits, color_by="missing")
 
 
+def test_orbit_polylines_simplify_drops_path_points():
+    t = np.linspace(0, 1, 101)
+    x = np.column_stack([t, t])
+    wobble = 0.01 * np.sin(2 * np.pi * t)
+    orbits = xr.Dataset(
+        {
+            "x": (("t", "marker"), x),
+            "y": (("t", "marker"), np.column_stack([wobble, wobble])),
+            "z": (("t", "marker"), np.column_stack([wobble, wobble])),
+        },
+        coords={"t": t, "marker": [0, 1]},
+    )
+    full = p3.orbit_polylines(orbits)
+    simplified = p3.orbit_polylines(orbits, simplify=0.05)
+    assert 4 <= simplified.n_points < full.n_points
+    plotter = orbits.plasma.plot.orbits_3d(simplify=0.05)
+    points = plotter.renderer.actors["orbits"].mapper.dataset.n_points
+    assert points == simplified.n_points
+    plotter.close()
+    with pytest.raises(ValueError, match="simplify"):
+        p3.orbit_polylines(orbits, simplify=0)
+
+
 def test_domain_wireframe_draws_only_boundary_lines():
     def cylinder(eta1, eta2, eta3, squeeze_out=False):
         E1, E2, E3 = np.meshgrid(eta1, eta2, eta3, indexing="ij")
