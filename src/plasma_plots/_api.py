@@ -50,10 +50,11 @@ at https://max-models.github.io/plasma-plots.
   `plasma_plots.from_boundary(boundary)` evaluates a ConStellaration `SurfaceRZFourier` over
   `rho=[1]`, `theta`, `zeta` (attrs `minor_radius`, `major_radius`);
   `coils.plasma.plot.coils_3d(color_by=, surface=)` draws them.
-- **plasma-data.** `plasma_plots.from_plasma_data(ds_or_path)` reads the max-models output format, field
-  maps and beam markers (recognised by `Conventions`; `.plasma` does it too); a run has
-  `run.plasma.plot.overview()` (and `.density()`, `.fields()`, `.scalars()`), and
-  `run.plasma.data.markers()` brings marker samples into the marker layout.
+- **plasma-data.** `plasma_plots.from_plasma_data(ds_or_path)` reads the max-models output format,
+  field maps, beam markers and the mapped-grid layout for polar flux coordinates (recognised by
+  `Conventions`; `.plasma` does it too); a run has `run.plasma.plot.overview()` (and
+  `.density()`, `.fields()`, `.scalars()`), and `run.plasma.data.markers()` brings marker samples
+  into the marker layout.
 - **Return values.** Plots return a `PlotResult` (`.fig`, `.ax`, `.artists`, `.fit_results`,
   `.data`, `.save(path)`, `.show()`, `.to_plotly()`, `.to_tikz()`); Matplotlib animations a
   `FuncAnimation`;

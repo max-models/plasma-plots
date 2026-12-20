@@ -24,6 +24,7 @@ figures:
 	python3 scripts/generate_real_example_figures.py
 	python3 scripts/generate_gvec_figures.py
 	python3 scripts/generate_desc_figures.py
+	python3 scripts/generate_polar_figures.py
 	python3 scripts/generate_coil_figures.py
 	python3 scripts/generate_openpmd_figures.py
 

@@ -46,11 +46,13 @@ CONVENTIONS = {
     "max-models-output": (1,),
     "max-models-field-map": (1,),
     "max-models-beam-markers": (2,),
+    "max-models-mapped-grid": (1,),
 }
 
 _CONVENTION = re.compile(r"^(max-models-[a-z][a-z-]*?)-(\d+)\.(\d+)$")
 _SPATIAL = ("x", "y", "z")
-_SAMPLE = re.compile(r"sample_(v?)([xyz])")
+_MAPPED = ("rho", "theta", "zeta")
+_SAMPLE = re.compile(r"sample_(v?)([xyz]|rho|theta|zeta)")
 _FLUX = re.compile(r"flux_([xyz])")
 _MOMENT = re.compile(r"moment_([xyz]{2,})")
 _ELECTRIC = re.compile(r"e_field_([xyz])")
@@ -77,6 +79,50 @@ _LABELS = {
     "marker": ("marker", "marker"),
     "component": ("component", "component"),
     "iteration": ("iteration", "iteration"),
+    "rho": ("normalized toroidal flux radius", r"$\rho$"),
+    "theta": ("poloidal angle", r"$\theta$"),
+    "zeta": ("toroidal angle", r"$\zeta$"),
+    "X": ("Cartesian x", r"$X$"),
+    "Y": ("Cartesian y", r"$Y$"),
+    "B": ("magnetic field", r"$\mathbf{B}$"),
+    "mod_B": ("magnetic field strength", r"$|B|$"),
+    "u": ("fluid velocity", r"$\mathbf{u}$"),
+    "b": ("magnetic perturbation", r"$\mathbf{b}$"),
+    "iota": ("rotational transform", r"$\iota$"),
+    "p": ("pressure", r"$p$"),
+    "rho_weight": ("radial quadrature weight", r"$w_\rho$"),
+    "theta_weight": ("poloidal quadrature weight", r"$w_\theta$"),
+    "zeta_weight": ("toroidal quadrature weight", r"$w_\zeta$"),
+}
+#: Default units of the mapped-grid layout's known variables and coordinates.
+_MAPPED_UNITS = {
+    "rho": "1",
+    "theta": "rad",
+    "zeta": "rad",
+    "X": "m",
+    "Y": "m",
+    "Z": "m",
+    "t": "s",
+    "B": "T",
+    "mod_B": "T",
+    "u": "m/s",
+    "b": "T",
+    "iota": "1",
+    "p": "Pa",
+    "rho_weight": "1",
+    "theta_weight": "rad",
+    "zeta_weight": "rad",
+    "sample_id": "1",
+    "sample_weight": "1",
+    "sample_x": "m",
+    "sample_y": "m",
+    "sample_z": "m",
+    "sample_vx": "m/s",
+    "sample_vy": "m/s",
+    "sample_vz": "m/s",
+    "sample_rho": "1",
+    "sample_theta": "rad",
+    "sample_zeta": "rad",
 }
 
 
@@ -181,12 +227,27 @@ def _device_axes(data: xr.Dataset) -> dict[str, tuple[str, float]]:
     return axes
 
 
+def _is_mapped(data: xr.Dataset) -> bool:
+    """Whether ``data`` uses the mapped-grid layout."""
+    return (
+        isinstance(data, xr.Dataset)
+        and isinstance(data.attrs.get("Conventions"), str)
+        and data.attrs["Conventions"].startswith("max-models-mapped-grid-")
+    )
+
+
 def _spatial(data: xr.Dataset) -> list[str]:
-    """The spatial dimensions of ``data``, in ``x, y, z`` order.
+    """The spatial dimensions of ``data``: ``x, y, z`` or the flux coordinates.
 
     Only dimensions a data variable lives on count: a coordinate of its own (a stray ``z``
-    axis on a 2-D run) is not a spatial dimension of the fields.
+    axis on a 2-D run) is not a spatial dimension of the fields. Mapped-grid data use the
+    ordered subset of ``rho``, ``theta`` and ``zeta`` of its coordinates.
     """
+    if _is_mapped(data):
+        dims = [dim for dim in _MAPPED if dim in data.dims]
+        if dims:
+            return dims
+        return [dim for dim in _MAPPED if dim in data.coords]
     used = {dim for variable in data.data_vars.values() for dim in variable.dims}
     if not used:
         used = set(data.dims)
@@ -278,8 +339,32 @@ def _add_frame_labels(data: xr.Dataset) -> xr.Dataset:
     return data
 
 
+def _decorate_mapped(data: xr.Dataset) -> xr.Dataset:
+    """Keep the mapped geometry, and attach labels and missing known units to it."""
+    spatial = _spatial(data)
+    if spatial:
+        for axis in ("X", "Y", "Z"):
+            if axis not in data.coords:
+                raise ValueError(
+                    f"a mapped-grid dataset needs the coordinates X, Y and Z over {spatial}"
+                )
+            coordinate = data[axis]
+            if tuple(str(dim) for dim in coordinate.dims) != tuple(spatial):
+                raise ValueError(
+                    f"coordinate {axis!r} has dims {coordinate.dims}, expected {tuple(spatial)}"
+                )
+    for name in (*data.coords, *data.data_vars):
+        units = _MAPPED_UNITS.get(str(name))
+        if units is not None and "units" not in data[name].attrs:
+            data[name].attrs = {**data[name].attrs, "units": units}
+    data = _add_labels(data)
+    return data
+
+
 def _decorate(data: xr.Dataset) -> xr.Dataset:
     """Attach the physical coordinates, labels and frame labels to a plasma-data dataset."""
+    if _is_mapped(data):
+        return _decorate_mapped(data.copy())
     coordinates = _physical(data)
     if coordinates:
         data = data.assign_coords(coordinates)
@@ -391,7 +476,9 @@ def _samples(
     renames.update({"sample_id": "id", "sample_weight": "weighting"})
     data = data.rename({old: new for old, new in renames.items() if old in data})
 
-    positions = [name for name in ("x", "y", "z") if name in data]
+    positions = [
+        name for name in ("x", "y", "z", "rho", "theta", "zeta") if name in data
+    ]
     speeds = [name for name in ("vx", "vy", "vz") if name in data]
     valid = None
     if "id" in data:
@@ -556,8 +643,9 @@ def _field_panels(
     for name, variable in data.data_vars.items():
         if not _is_field(str(name), variable):
             continue
-        dims = [dim for dim in variable.dims if dim in _SPATIAL]
-        if len(dims) < 2 or not set(dims) >= {x, y}:
+        spatial_dims = _spatial(data)
+        dims = [dim for dim in variable.dims if dim in spatial_dims]
+        if "component" in variable.dims or len(dims) < 2 or not set(dims) >= {x, y}:
             continue
         field = variable
         if "t" in field.dims:

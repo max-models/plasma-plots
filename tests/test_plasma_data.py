@@ -161,6 +161,7 @@ def test_is_plasma_data_and_kind():
         "max-models-output",
         "max-models-field-map",
         "max-models-beam-markers",
+        "max-models-mapped-grid",
     }
 
 

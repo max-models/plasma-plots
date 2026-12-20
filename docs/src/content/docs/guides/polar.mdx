@@ -1,0 +1,79 @@
+---
+title: Polar plasma data
+description: Plot PolarFEEC, PolarMHD and PolarPIC output in the shared mapped-grid layout on a torus or stellarator.
+---
+
+import script from '../../../../../scripts/generate_polar_figures.py?raw';
+
+The polar codes write flux-coordinate fields and marker samples in plasma-data's
+mapped-grid layout (`max-models-mapped-grid-1.0`): the logical dimensions `rho`, `theta` and
+`zeta` (in radians, with `period` attributes and the `nfp` attribute), the mapped Cartesian
+coordinates `X`, `Y`, `Z` over the spatial dimensions, and vectors along `component`. The
+layout lives in [plasma-data](https://max-models.github.io/plasma-data/); its figures use the
+same conventions as GVEC's and DESC's flux coordinates.
+
+`plasma_plots.from_plasma_data` keeps the layout's coordinates, periods, `nfp`, weights and
+units, and attaches `label` and `long_name` to the known polar variables (`mod_B`, `B`, `u`,
+`b`, `iota`, `p`, and the marker samples):
+
+```python
+import plasma_plots
+
+run = plasma_plots.from_plasma_data("polar_run.nc")
+run.mod_B.plasma.plot.slice(
+    x="rho",
+    y="theta",
+    zeta=0.0,
+    coords="physical",
+    plane="RZ",
+    overlays={"coordinate_lines": {"rho": 4, "theta": 8}},
+)
+```
+
+Calling `from_plasma_data` again changes nothing, and `.plasma` on the raw Dataset reads the
+layout by itself. A newer major version raises `ValueError`, and a mapped grid without the
+`X`, `Y` and `Z` coordinates is rejected with a message naming them.
+
+## Poloidal planes and flux surfaces
+
+![|B| in a poloidal plane of the circular torus, with four flux surfaces and eight poloidal angle lines](../../../assets/figures/polar_poloidal.png)
+
+`panels(sweep="zeta", coords="physical", plane="RZ", ...)` draws several toroidal cuts of a
+3-D field with the same coordinate-line overlays. On one surface,
+`surface_map(rho=0.6, iota=1.3, count=5)` unfolds a field over the angles with field lines;
+gradients, curls and mode spectra use the attached geometry and the angles' periods directly:
+
+```python
+grad = run.mod_B.isel(t=-1).plasma.analysis.gradient()
+curl = run["B"].isel(t=-1).plasma.analysis.curl()
+modes = run.mod_B.isel(t=-1).plasma.analysis.mode_spectrum()  # (rho, m, n)
+```
+
+![|B| on the flux surface rho = 0.6 with field lines of iota = 1.3](../../../assets/figures/polar_surface.png)
+
+![The poloidal and toroidal mode spectrum of |B| at the last radius](../../../assets/figures/polar_modes.png)
+
+## Run views and markers
+
+The run-level accessors work where the variables exist: `run.plasma.plot.density(x="rho")`,
+`run.plasma.plot.fields(x="rho", y="theta", t=-1)`, `run.plasma.plot.scalars()` and
+`run.plasma.plot.overview(x="rho", y="theta", t=-1)`. Marker samples in the mapped-grid layout
+have logical positions `sample_rho`, `sample_theta` and `sample_zeta` (or Cartesian
+`sample_x`, `sample_y`, `sample_z`), velocities and weights; `from_plasma_data` converts them to
+plasma-plots' marker layout with the logical coordinates kept:
+
+```python
+markers = run.plasma.data.markers(snapshot=-1)
+markers.plasma.plot.scatter(x="theta", y="rho")
+```
+
+![Marker samples in the poloidal angle and flux label of the mapped grid](../../../assets/figures/polar_markers.png)
+
+<details>
+<summary>`scripts/generate_polar_figures.py`, the synthetic fixture behind these figures</summary>
+
+import Code from '@astrojs/starlight/components/Code';
+
+<Code code={script} lang="python" title="scripts/generate_polar_figures.py" />
+
+</details>

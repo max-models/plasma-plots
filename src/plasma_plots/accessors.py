@@ -5590,9 +5590,9 @@ class DatasetPlots:
         if not is_plasma_data(self._dataset):
             return self._dataset
         layout = plasma_data_kind(self._dataset)
-        if layout == "output" and "sample" not in self._dataset.dims:
+        if layout in ("output", "mapped-grid") and "sample" not in self._dataset.dims:
             return self._dataset
-        if layout not in ("output", "beam-markers"):
+        if layout not in ("output", "mapped-grid", "beam-markers"):
             return self._dataset
         converted = markers(self._dataset)
         if all(name is None or name in converted for name in names):
