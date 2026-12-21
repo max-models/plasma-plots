@@ -40,6 +40,7 @@ from .analysis import (
 from .arrays import (
     LOGICAL_DIMS,
     SCALARS_EXCLUDE,
+    angle_period,
     axis_label,
     close_periodic,
     logical_dims,
@@ -2457,6 +2458,205 @@ def plot_slice(
         mesh = renderer.draw(ax, renderer.data)
         fig.colorbar(renderer.shown(mesh), ax=ax, label=renderer.colorbar_label)
         ax.set_title(renderer.title)
+        _finish(fig, run_label=run_label if own_figure else "", tight=own_figure)
+    return PlotResult(fig, ax, [mesh])
+
+
+@rank_zero
+def plot_ring(
+    data: xr.DataArray,
+    *,
+    radial: str | None = None,
+    azimuthal: str | None = None,
+    inner: float = 0.4,
+    period: float | None = None,
+    ax=None,
+    vmin=None,
+    vmax=None,
+    cmap=None,
+    title=None,
+    run_label=None,
+    symmetric: bool = False,
+    robust: bool = False,
+    levels=None,
+    fill: bool = True,
+    colorbar_label: str | None = None,
+):
+    """Draw a 2-D field on a polar grid as an annulus (a ring plot).
+
+    The first dimension is the radius and the second the azimuthal angle. Radii are mapped
+    linearly from ``inner`` to 1 (the inner radius is cut out, as in the ring view of the
+    picnic GUI; ``inner=0`` gives a full disk), and the angle wraps to 2*pi over its period.
+    The data must be two-dimensional after any selection and have coordinates on both
+    dimensions.
+
+    Parameters
+    ----------
+    data : xarray.DataArray
+        The field, with the radial and azimuthal dimensions.
+    radial : str, optional
+        The radial dimension. Default: the first dimension of a two-dimensional ``data``.
+    azimuthal : str, optional
+        The azimuthal dimension. Default: the second dimension of a two-dimensional ``data``.
+    inner : float, optional
+        Inner radius as a fraction of the outer radius, between 0 and 1. Default: ``0.4``
+        (as in the picnic GUI). ``0`` fills the disk to the centre.
+    period : float, optional
+        The angular period of the azimuthal coordinate, in its units (default: its ``period``
+        attribute, else ``2*pi``). Angles are converted to radians over this period.
+    ax : matplotlib.axes.Axes, optional
+        The axes to draw into. Default: a new figure.
+    vmin : float, optional
+        Lower color limit. Default: from the data.
+    vmax : float, optional
+        Upper color limit. Default: from the data.
+    cmap : str or matplotlib.colors.Colormap, optional
+        The colormap. Default: the plot style's colormap.
+    title : str, optional
+        The axes title. Default: the array's label.
+    run_label : str, optional
+        A run description shown as the figure's suptitle (only for a new figure). Default: the
+        run shared by the data (see :func:`shared_run_label`); ``""`` for none.
+    symmetric : bool, optional
+        Center the color limits on zero (``-v, v``). Default: ``False``.
+    robust : bool, optional
+        Take the color limits from the 1st and 99th percentiles. Default: ``False``.
+    levels : int or sequence of float, optional
+        Contour lines: a number of evenly spaced levels between the color limits, or their
+        values. Drawn in black over the colors, or without colors when ``fill=False``.
+        Default: no contour lines.
+    fill : bool, optional
+        Fill the annulus with colors; ``False`` leaves it transparent for contour lines only.
+        Default: ``True``.
+    colorbar_label : str, optional
+        The color bar label. Default: the array's label and units.
+
+    Returns
+    -------
+    PlotResult
+        The figure, the axes and the mesh.
+
+    Raises
+    ------
+    ValueError
+        If ``data`` is not two-dimensional, the dimensions do not match, a coordinate is
+        missing, ``inner`` is outside [0, 1), or the period is not positive.
+
+    See Also
+    --------
+    plot_slice : A rectangular slice in logical or physical coordinates.
+
+    Examples
+    --------
+    >>> plot_ring(density.isel(t=-1), inner=0.4)
+    >>> density.isel(t=-1).plasma.plot.ring(inner=0)
+    """
+    validate_array(data)
+    if radial is None and azimuthal is None:
+        if data.ndim != 2:
+            raise ValueError(
+                f"plot_ring needs a two-dimensional array; got dimensions {data.dims}"
+            )
+        radial, azimuthal = data.dims
+    elif radial is None or azimuthal is None:
+        raise ValueError("give both radial and azimuthal, or neither")
+    if set(data.dims) != {radial, azimuthal}:
+        raise ValueError(
+            f"plot_ring needs exactly {radial!r} and {azimuthal!r}; got {data.dims}"
+        )
+    if not 0.0 <= float(inner) < 1.0:
+        raise ValueError("inner must be in [0, 1)")
+    for dim in (radial, azimuthal):
+        if dim not in data.coords:
+            raise ValueError(f"plot_ring needs a coordinate on {dim!r}")
+    r = np.asarray(data.coords[radial].values, dtype=float)
+    theta = np.asarray(data.coords[azimuthal].values, dtype=float)
+    if r.ndim != 1 or theta.ndim != 1:
+        raise ValueError(
+            "plot_ring needs one-dimensional radial and azimuthal coordinates"
+        )
+    if r.size != data.sizes[radial] or theta.size != data.sizes[azimuthal]:
+        raise ValueError("plot_ring coordinates do not match the data dimensions")
+    if r.size < 2 or theta.size < 2:
+        raise ValueError("plot_ring needs at least two radial and two azimuthal points")
+    if not np.all(np.isfinite(r)) or not np.all(np.isfinite(theta)):
+        raise ValueError("plot_ring coordinates must be finite")
+    if np.any(np.diff(r) < 0) or np.any(np.diff(theta) <= 0):
+        raise ValueError("plot_ring needs increasing radial and azimuthal coordinates")
+    if not np.any(np.diff(r) > 0):
+        raise ValueError("plot_ring needs a nonzero radial extent")
+    period_value = angle_period(data, azimuthal) if period is None else float(period)
+    if period_value is None:
+        period_value = 2 * np.pi
+    if period_value <= 0:
+        raise ValueError("period must be positive")
+    selected = data.transpose(radial, azimuthal)
+    values = np.asarray(selected.values, dtype=float)
+    # Cell edges of the polar grid: drop a duplicated periodic endpoint, close an open
+    # periodic grid over the period, and keep a partial sector open.
+    step = theta[1] - theta[0]
+    span = theta[-1] - theta[0]
+    gap = period_value - span
+    periodic = gap <= 1.5 * abs(step)
+    if periodic and abs(gap) <= 1e-9 * max(period_value, 1.0):
+        values = values[:, :-1]
+        theta = theta[:-1]
+        n_theta = theta.size
+        angle_edges = np.linspace(0.0, 2 * np.pi, n_theta + 1)
+    elif periodic:
+        n_theta = theta.size
+        angle_edges = np.linspace(0.0, 2 * np.pi, n_theta + 1)
+    else:
+        mid = 0.5 * (theta[:-1] + theta[1:])
+        edges = np.concatenate([[theta[0] - 0.5 * step], mid, [theta[-1] + 0.5 * step]])
+        angle_edges = (edges - theta[0]) / period_value * 2 * np.pi
+    mid_r = 0.5 * (r[:-1] + r[1:])
+    r_edges = np.concatenate([[r[0]], mid_r, [r[-1]]])
+    radius_edges = float(inner) + (1.0 - float(inner)) * (r_edges - r[0]) / (
+        r[-1] - r[0]
+    )
+    rr, tt = np.meshgrid(radius_edges, angle_edges, indexing="ij")
+    xx, yy = rr * np.cos(tt), rr * np.sin(tt)
+    lo, hi = color_limits(data, symmetric=symmetric, robust=robust)
+    lo = lo if vmin is None else vmin
+    hi = hi if vmax is None else vmax
+    cmap = cmap or PLOT_STYLE["image.cmap"]
+    run_label = shared_run_label(data) if run_label is None else run_label
+    own_figure = ax is None
+    with _plot_style():
+        fig, ax = plt.subplots() if ax is None else (ax.figure, ax)
+        mesh = ax.pcolormesh(
+            xx, yy, values, cmap=cmap, vmin=lo, vmax=hi, shading="flat"
+        )
+        if levels is not None:
+            lv = (
+                np.linspace(lo, hi, int(levels))
+                if isinstance(levels, (int, np.integer))
+                else np.asarray(levels, dtype=float)
+            )
+            centers_r = 0.5 * (radius_edges[:-1] + radius_edges[1:])
+            centers_a = 0.5 * (angle_edges[:-1] + angle_edges[1:])
+            cr, ca = np.meshgrid(centers_r, centers_a, indexing="ij")
+            ax.contour(
+                cr * np.cos(ca),
+                cr * np.sin(ca),
+                values,
+                levels=lv,
+                colors="k",
+                linewidths=0.8,
+            )
+            if not fill:
+                mesh.set_alpha(0.0)
+        ax.set_aspect("equal")
+        ax.set_axis_off()
+        ax.set_xlim(-1.05, 1.05)
+        ax.set_ylim(-1.05, 1.05)
+        fig.colorbar(
+            mesh,
+            ax=ax,
+            label=value_label(data) if colorbar_label is None else colorbar_label,
+        )
+        ax.set_title(_label(data) if title is None else title)
         _finish(fig, run_label=run_label if own_figure else "", tight=own_figure)
     return PlotResult(fig, ax, [mesh])
 

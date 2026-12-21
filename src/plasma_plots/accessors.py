@@ -1946,6 +1946,105 @@ class ArrayPlots(_ArrayAccessor):
         ).slice(ax=ax)
 
     @with_backend
+    def ring(
+        self,
+        *,
+        radial: str | None = None,
+        azimuthal: str | None = None,
+        inner: float = 0.4,
+        period: float | None = None,
+        vmin=None,
+        vmax=None,
+        cmap=None,
+        title: str | None = None,
+        symmetric: bool = False,
+        robust: bool = False,
+        levels=None,
+        fill: bool = True,
+        colorbar_label: str | None = None,
+        ax=None,
+        backend: Backend | None = None,
+        **selection,
+    ):
+        """Draw a 2-D polar field as an annulus (ring plot).
+
+        The radial dimension maps linearly from ``inner`` to 1; the azimuthal coordinate wraps
+        to 2*pi over its period. Select every other dimension first (e.g. ``t=-1``).
+
+        Parameters
+        ----------
+        radial : str, optional
+            The radial dimension. Default: the first remaining dimension.
+        azimuthal : str, optional
+            The azimuthal dimension. Default: the second remaining dimension.
+        inner : float, optional
+            Inner radius as a fraction of the outer radius, between 0 and 1. Default: ``0.4``
+            (as in the picnic GUI); ``0`` fills the disk to the centre.
+        period : float, optional
+            Angular period of the azimuthal coordinate (default: its ``period`` attribute, else
+            ``2*pi``).
+        vmin : float, optional
+            Lower color limit. Default: from the data.
+        vmax : float, optional
+            Upper color limit. Default: from the data.
+        cmap : str or matplotlib.colors.Colormap, optional
+            Colormap. Default: the plot style's colormap.
+        title : str, optional
+            Axes title. Default: the array's label.
+        symmetric : bool, optional
+            Center the color limits on zero. Default: ``False``.
+        robust : bool, optional
+            Take color limits from the 1st and 99th percentiles. Default: ``False``.
+        levels : int or sequence of float, optional
+            Contour lines over the colors. Default: none.
+        fill : bool, optional
+            Fill the annulus with colors; ``False`` for contour lines only. Default: ``True``.
+        colorbar_label : str, optional
+            Color bar label. Default: the array's label and units.
+        ax : matplotlib.axes.Axes, optional
+            Axes to draw into. Default: a new figure.
+        backend : {"matplotlib", "plotly", "tikz"}, optional
+            Draw with Matplotlib, as an interactive Plotly figure, or as TikZ/pgfplots code.
+        **selection
+            Dimensions to select first: an integer is a position (``t=-1`` the last), a float
+            the nearest coordinate value.
+
+        Returns
+        -------
+        PlotResult
+            The figure, the axes and the drawn mesh.
+
+        See Also
+        --------
+        plasma_plots.plotting.plot_ring : The function behind this method.
+        ArrayPlots.slice : A rectangular slice in logical or physical coordinates.
+
+        Examples
+        --------
+        >>> field.plasma.plot.ring(t=-1, inner=0.4)
+        """
+        from .plotting import _select, plot_ring
+
+        view = self._view(radial, azimuthal, "t", "logical", "XY", selection)
+        return plot_ring(
+            _select(self._array, view),
+            radial=radial,
+            azimuthal=azimuthal,
+            inner=inner,
+            period=period,
+            ax=ax,
+            vmin=vmin,
+            vmax=vmax,
+            cmap=cmap,
+            title=title,
+            symmetric=symmetric,
+            robust=robust,
+            levels=levels,
+            fill=fill,
+            colorbar_label=colorbar_label,
+        )
+
+    @with_backend
     def panels(
         self,
         *,
@@ -3489,6 +3588,61 @@ class ArrayData(_ArrayAccessor):
         view = self._view(x, y, sweep, coords, plane, selection)
         selected, _grids = _slice_data(self._array, view)
         return selected
+
+    def ring(
+        self,
+        *,
+        radial: str | None = None,
+        azimuthal: str | None = None,
+        **selection,
+    ) -> xr.DataArray:
+        """Return the 2-D polar field :meth:`ArrayPlots.ring` would plot.
+
+        Parameters
+        ----------
+        radial : str, optional
+            The radial dimension. Default: the first remaining dimension.
+        azimuthal : str, optional
+            The azimuthal dimension. Default: the second remaining dimension.
+        **selection
+            Dimensions to select first: an integer is a position (``t=-1`` the last), a float
+            the nearest coordinate value.
+
+        Returns
+        -------
+        xarray.DataArray
+            The selected field over ``(radial, azimuthal)``.
+
+        Raises
+        ------
+        ValueError
+            If more than two dimensions remain or the named dimensions do not match.
+
+        See Also
+        --------
+        ArrayPlots.ring : The plot of this field.
+
+        Examples
+        --------
+        >>> field.plasma.data.ring(t=-1)
+        """
+        from .plotting import _select
+
+        view = self._view(radial, azimuthal, "t", "logical", "XY", selection)
+        selected = _select(self._array, view)
+        if radial is None and azimuthal is None:
+            if selected.ndim != 2:
+                raise ValueError(
+                    f"ring needs a two-dimensional array; got dimensions {selected.dims}"
+                )
+            return selected
+        if radial is None or azimuthal is None:
+            raise ValueError("give both radial and azimuthal, or neither")
+        if set(selected.dims) != {radial, azimuthal}:
+            raise ValueError(
+                f"ring needs exactly {radial!r} and {azimuthal!r}; got {selected.dims}"
+            )
+        return selected.transpose(radial, azimuthal)
 
     def dispersion(
         self, *, dim: str | None = None, detrend: bool = True
