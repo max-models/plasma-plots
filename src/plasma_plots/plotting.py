@@ -2661,6 +2661,14 @@ def plot_ring(
     return PlotResult(fig, ax, [mesh])
 
 
+def _label_frames(animation, sweep, values):
+    """Record the sweep values of an animation's frames, the slider labels of its Plotly version."""
+    animation._plasma_sweep = (
+        sweep,
+        [float(v) for v in np.asarray(values, dtype=float)],
+    )
+
+
 @rank_zero
 def animate_ring(
     data: xr.DataArray,
@@ -3312,14 +3320,6 @@ class InteractiveSliceViewer:
             # Keep widget callbacks alive even if only the PlotResult is retained.
             self.result.data["viewer"] = self
         return self.result
-
-
-def _label_frames(animation, sweep, values):
-    """Record the sweep values of an animation's frames, the slider labels of its Plotly version."""
-    animation._plasma_sweep = (
-        sweep,
-        [float(v) for v in np.asarray(values, dtype=float)],
-    )
 
 
 @rank_zero
