@@ -2661,6 +2661,244 @@ def plot_ring(
     return PlotResult(fig, ax, [mesh])
 
 
+def _label_frames(animation, sweep, values):
+    """Record the sweep values of an animation's frames, the slider labels of its Plotly version."""
+    animation._plasma_sweep = (
+        sweep,
+        [float(v) for v in np.asarray(values, dtype=float)],
+    )
+
+
+@rank_zero
+def animate_ring(
+    data: xr.DataArray,
+    *,
+    radial: str | None = None,
+    azimuthal: str | None = None,
+    sweep: str = "t",
+    inner: float = 0.4,
+    period: float | None = None,
+    interval: int = 100,
+    step: int = 1,
+    max_frames: int | None = None,
+    vmin=None,
+    vmax=None,
+    shared_clim: bool = True,
+    cmap=None,
+    title: str | None = None,
+    run_label=None,
+    symmetric: bool = False,
+    robust: bool = False,
+    colorbar_label: str | None = None,
+):
+    """Animate a 2-D polar field as an annulus over a sweep dimension.
+
+    The same as :func:`plot_ring`, one frame per value of ``sweep`` (default ``t``), with
+    fixed color limits over the whole sweep by default. Retain the returned animation, e.g. in
+    a variable, or it stops.
+
+    Parameters
+    ----------
+    data : xarray.DataArray
+        The field, with the radial, azimuthal and sweep dimensions.
+    radial : str, optional
+        The radial dimension. Default: the first dimension after the sweep.
+    azimuthal : str, optional
+        The azimuthal dimension. Default: the second dimension after the sweep.
+    sweep : str, optional
+        The dimension to animate over. Default: ``"t"``.
+    inner : float, optional
+        Inner radius as a fraction of the outer radius, between 0 and 1. Default: ``0.4``;
+        ``0`` fills the disk to the centre.
+    period : float, optional
+        The angular period of the azimuthal coordinate (default: its ``period`` attribute, else
+        ``2*pi``).
+    interval : int, optional
+        The delay between frames, in milliseconds. Default: ``100``.
+    step : int, optional
+        Use every ``step``-th value of the sweep. Default: ``1``.
+    max_frames : int, optional
+        Keep at most this many frames, evenly spaced (the first and last included). Default:
+        all.
+    vmin : float, optional
+        Lower color limit. Default: from the data.
+    vmax : float, optional
+        Upper color limit. Default: from the data.
+    shared_clim : bool, optional
+        Take the color limits once over the whole sweep. Default: ``True``; ``False`` rescales
+        every frame.
+    cmap : str or matplotlib.colors.Colormap, optional
+        The colormap. Default: the plot style's colormap.
+    title : str, optional
+        The title; each frame adds the sweep value. Default: the array's label.
+    run_label : str, optional
+        A run description shown as the figure's suptitle. Default: the shared run label.
+    symmetric : bool, optional
+        Center the color limits on zero. Default: ``False``.
+    robust : bool, optional
+        Take the color limits from the 1st and 99th percentiles. Default: ``False``.
+    colorbar_label : str, optional
+        The color bar label. Default: the array's label and units.
+
+    Returns
+    -------
+    matplotlib.animation.FuncAnimation
+        The animation, with one frame per used sweep value.
+
+    Raises
+    ------
+    ValueError
+        If the dimensions or coordinates do not match, ``inner`` is outside [0, 1), ``period``
+        is not positive, or ``step`` is not a positive integer.
+
+    See Also
+    --------
+    plot_ring : One frame as a ring plot.
+    animate_slices : Several rectangular slices side by side.
+
+    Examples
+    --------
+    >>> animation = animate_ring(density, sweep="t", inner=0.0)
+    >>> animation.save("density_ring.gif")
+    """
+    from matplotlib.animation import FuncAnimation
+
+    validate_array(data)
+    if radial is None and azimuthal is None:
+        others = [dim for dim in data.dims if dim != sweep]
+        if len(others) != 2:
+            raise ValueError(
+                f"animate_ring needs two dimensions beside {sweep!r}; got {data.dims}"
+            )
+        radial, azimuthal = others
+    elif radial is None or azimuthal is None:
+        raise ValueError("give both radial and azimuthal, or neither")
+    if sweep not in data.dims:
+        raise ValueError(f"animate_ring needs the sweep dimension {sweep!r}")
+    if set(data.dims) != {radial, azimuthal, sweep}:
+        raise ValueError(
+            f"animate_ring needs exactly {sweep!r}, {radial!r} and {azimuthal!r}; "
+            f"got {data.dims}"
+        )
+    if not 0.0 <= float(inner) < 1.0:
+        raise ValueError("inner must be in [0, 1)")
+    for dim in (radial, azimuthal):
+        if dim not in data.coords:
+            raise ValueError(f"animate_ring needs a coordinate on {dim!r}")
+    r = np.asarray(data.coords[radial].values, dtype=float)
+    theta = np.asarray(data.coords[azimuthal].values, dtype=float)
+    if r.ndim != 1 or theta.ndim != 1:
+        raise ValueError(
+            "animate_ring needs one-dimensional radial and azimuthal coordinates"
+        )
+    if r.size != data.sizes[radial] or theta.size != data.sizes[azimuthal]:
+        raise ValueError("animate_ring coordinates do not match the data dimensions")
+    if r.size < 2 or theta.size < 2:
+        raise ValueError(
+            "animate_ring needs at least two radial and two azimuthal points"
+        )
+    if not np.all(np.isfinite(r)) or not np.all(np.isfinite(theta)):
+        raise ValueError("animate_ring coordinates must be finite")
+    if np.any(np.diff(r) < 0) or np.any(np.diff(theta) <= 0):
+        raise ValueError(
+            "animate_ring needs increasing radial and azimuthal coordinates"
+        )
+    if not np.any(np.diff(r) > 0):
+        raise ValueError("animate_ring needs a nonzero radial extent")
+    period_value = angle_period(data, azimuthal) if period is None else float(period)
+    if period_value is None:
+        period_value = 2 * np.pi
+    if period_value <= 0:
+        raise ValueError("period must be positive")
+    if not isinstance(step, (int, np.integer)) or step < 1:
+        raise ValueError("step must be a positive integer")
+    selected = data.transpose(sweep, radial, azimuthal)
+    values = np.asarray(selected.values, dtype=float)
+    step_theta = theta[1] - theta[0]
+    span = theta[-1] - theta[0]
+    gap = period_value - span
+    periodic = gap <= 1.5 * abs(step_theta)
+    if periodic and abs(gap) <= 1e-9 * max(period_value, 1.0):
+        values = values[:, :, :-1]
+        theta = theta[:-1]
+        angle_edges = np.linspace(0.0, 2 * np.pi, theta.size + 1)
+    elif periodic:
+        angle_edges = np.linspace(0.0, 2 * np.pi, theta.size + 1)
+    else:
+        mid = 0.5 * (theta[:-1] + theta[1:])
+        edges = np.concatenate(
+            [[theta[0] - 0.5 * step_theta], mid, [theta[-1] + 0.5 * step_theta]]
+        )
+        angle_edges = (edges - theta[0]) / period_value * 2 * np.pi
+    mid_r = 0.5 * (r[:-1] + r[1:])
+    r_edges = np.concatenate([[r[0]], mid_r, [r[-1]]])
+    radius_edges = float(inner) + (1.0 - float(inner)) * (r_edges - r[0]) / (
+        r[-1] - r[0]
+    )
+    rr, tt = np.meshgrid(radius_edges, angle_edges, indexing="ij")
+    xx, yy = rr * np.cos(tt), rr * np.sin(tt)
+    frames = _thin(range(0, data.sizes[sweep], step), max_frames)
+    if not frames:
+        raise ValueError("cannot animate an empty sweep")
+    lo, hi = color_limits(selected, symmetric=symmetric, robust=robust)
+    if shared_clim:
+        lo0 = lo if vmin is None else vmin
+        hi0 = hi if vmax is None else vmax
+    cmap = cmap or PLOT_STYLE["image.cmap"]
+    base_title = _label(data) if title is None else title
+    run_label = shared_run_label(data) if run_label is None else run_label
+    with _plot_style():
+        fig, ax = plt.subplots()
+        if shared_clim:
+            vmin0, vmax0 = lo0, hi0
+        else:
+            frame0 = selected.isel({sweep: frames[0]})
+            lo0, hi0 = color_limits(frame0, symmetric=symmetric, robust=robust)
+            vmin0 = lo0 if vmin is None else vmin
+            vmax0 = hi0 if vmax is None else vmax
+        mesh = ax.pcolormesh(
+            xx,
+            yy,
+            values[frames[0]],
+            cmap=cmap,
+            vmin=vmin0,
+            vmax=vmax0,
+            shading="flat",
+        )
+        ax.set_aspect("equal")
+        ax.set_axis_off()
+        ax.set_xlim(-1.05, 1.05)
+        ax.set_ylim(-1.05, 1.05)
+        fig.colorbar(
+            mesh,
+            ax=ax,
+            label=value_label(data) if colorbar_label is None else colorbar_label,
+        )
+        sweep_values = np.asarray(selected.coords[sweep].values)
+        if base_title:
+            ax.set_title(
+                f"{base_title} at {sweep} = {format_number(float(sweep_values[frames[0]]))}"
+            )
+        _finish(fig, run_label=run_label)
+
+    def update(index):
+        mesh.set_array(values[index].ravel())
+        if not shared_clim:
+            frame = selected.isel({sweep: index})
+            lo_i, hi_i = color_limits(frame, symmetric=symmetric, robust=robust)
+            mesh.set_clim(
+                lo_i if vmin is None else vmin, hi_i if vmax is None else vmax
+            )
+        label = f"{base_title} at " if base_title else ""
+        ax.set_title(f"{label}{sweep} = {format_number(float(sweep_values[index]))}")
+        return (mesh,)
+
+    animation = FuncAnimation(fig, update, frames=frames, interval=interval, blit=False)
+    _label_frames(animation, sweep, sweep_values[list(frames)])
+    _detach_figure(fig)
+    return animation
+
+
 @rank_zero
 def plot_panels(
     data: xr.DataArray,
@@ -3082,14 +3320,6 @@ class InteractiveSliceViewer:
             # Keep widget callbacks alive even if only the PlotResult is retained.
             self.result.data["viewer"] = self
         return self.result
-
-
-def _label_frames(animation, sweep, values):
-    """Record the sweep values of an animation's frames, the slider labels of its Plotly version."""
-    animation._plasma_sweep = (
-        sweep,
-        [float(v) for v in np.asarray(values, dtype=float)],
-    )
 
 
 @rank_zero

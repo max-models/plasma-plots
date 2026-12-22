@@ -2045,6 +2045,113 @@ class ArrayPlots(_ArrayAccessor):
         )
 
     @with_backend
+    def ring_animation(
+        self,
+        *,
+        radial: str | None = None,
+        azimuthal: str | None = None,
+        sweep: str = "t",
+        inner: float = 0.4,
+        period: float | None = None,
+        interval: int = 100,
+        step: int = 1,
+        max_frames: int | None = None,
+        vmin=None,
+        vmax=None,
+        shared_clim: bool = True,
+        cmap=None,
+        title: str | None = None,
+        symmetric: bool = False,
+        robust: bool = False,
+        colorbar_label: str | None = None,
+        backend: Backend | None = None,
+        **selection,
+    ):
+        """Animate a 2-D polar field as an annulus over a sweep dimension.
+
+        The radial dimension maps linearly from ``inner`` to 1 and the azimuthal coordinate
+        wraps to 2*pi over its period. Select every other dimension first.
+
+        Parameters
+        ----------
+        radial : str, optional
+            Radial dimension. Default: the first remaining dimension.
+        azimuthal : str, optional
+            Azimuthal dimension. Default: the second remaining dimension.
+        sweep : str, optional
+            Dimension to animate over. Default: ``"t"``.
+        inner : float, optional
+            Inner radius as a fraction of the outer radius, between 0 and 1. Default: ``0.4``;
+            ``0`` fills the disk to the centre.
+        period : float, optional
+            Angular period of the azimuthal coordinate (default: its ``period`` attribute, else
+            ``2*pi``).
+        interval : int, optional
+            Delay between frames in milliseconds. Default: ``100``.
+        step : int, optional
+            Show every ``step``-th value of the sweep. Default: ``1``.
+        max_frames : int, optional
+            Keep at most this many frames, evenly spaced. Default: all.
+        vmin : float, optional
+            Lower color limit. Default: from the data.
+        vmax : float, optional
+            Upper color limit. Default: from the data.
+        shared_clim : bool, optional
+            Take the color limits once over the whole sweep. Default: ``True``.
+        cmap : str or matplotlib.colors.Colormap, optional
+            Colormap. Default: the plot style's colormap.
+        title : str, optional
+            Title; each frame adds the sweep value. Default: the array's label.
+        symmetric : bool, optional
+            Center the color limits on zero. Default: ``False``.
+        robust : bool, optional
+            Take color limits from the 1st and 99th percentiles. Default: ``False``.
+        colorbar_label : str, optional
+            Color bar label. Default: the array's label and units.
+        backend : {"matplotlib", "plotly"}, optional
+            Draw with Matplotlib, or as an interactive Plotly figure with a slider.
+        **selection
+            Dimensions to select first: an integer is a position (``eta3=0``), a float the nearest
+            coordinate value.
+
+        Returns
+        -------
+        matplotlib.animation.FuncAnimation or PlotResult
+            The animation; with ``backend="plotly"`` a result with a slider.
+
+        See Also
+        --------
+        plasma_plots.plotting.animate_ring : The function behind this method.
+        ArrayPlots.ring : One frame as a ring plot.
+
+        Examples
+        --------
+        >>> density.plasma.plot.ring_animation(inner=0.0, step=2)
+        """
+        from .plotting import _select, animate_ring
+
+        view = self._view(radial, azimuthal, sweep, "logical", "XY", selection)
+        return animate_ring(
+            _select(self._array, view),
+            radial=radial,
+            azimuthal=azimuthal,
+            sweep=sweep,
+            inner=inner,
+            period=period,
+            interval=interval,
+            step=step,
+            max_frames=max_frames,
+            vmin=vmin,
+            vmax=vmax,
+            shared_clim=shared_clim,
+            cmap=cmap,
+            title=title,
+            symmetric=symmetric,
+            robust=robust,
+            colorbar_label=colorbar_label,
+        )
+
+    @with_backend
     def panels(
         self,
         *,
