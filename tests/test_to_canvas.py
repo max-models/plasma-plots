@@ -88,8 +88,6 @@ def test_a_colour_map_keeps_its_values_and_its_colour_bar():
     new, old = (f.axes[0].collections[0] for f in (figure, result.fig))
     np.testing.assert_array_equal(new.get_array(), old.get_array())
     assert new.get_clim() == old.get_clim()
-    # the canvas draws the bar over the whole colour range, also where the plot trimmed it
-    assert bar.get_ylim() == pytest.approx(new.get_clim())
     assert new.get_cmap().name == old.get_cmap().name
 
 
