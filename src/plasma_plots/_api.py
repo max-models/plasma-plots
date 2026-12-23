@@ -55,8 +55,8 @@ at https://max-models.github.io/plasma-plots.
   `run.plasma.plot.overview()` (and `.density()`, `.fields()`, `.scalars()`), and
   `run.plasma.data.markers()` brings marker samples into the marker layout.
 - **Return values.** Plots return a `PlotResult` (`.fig`, `.ax`, `.artists`, `.fit_results`,
-  `.data`, `.save(path)`, `.show()`, `.to_plotly()`, `.to_tikz()`); Matplotlib animations a
-  `FuncAnimation`;
+  `.data`, `.save(path)`, `.show()`, `.to_plotly()`, `.to_tikz()`, `.to_canvas()`);
+  Matplotlib animations a `FuncAnimation`;
   PyVista views a `pyvista.Plotter`; analysis methods labeled xarray objects (which have
   `.plasma` again) or small result dataclasses (`FitResult`, `OscillationFit`, ...).
   `array.plasma.data.<plot>(...)` returns the data a plot would draw, without drawing it.
@@ -149,6 +149,7 @@ TOP_LEVEL = [
     "plasma_plots.plotly_backend.to_plotly",
     "plasma_plots.plotly_backend.animation_to_plotly",
     "plasma_plots.plotting.PlotResult.to_tikz",
+    "plasma_plots.plotting.PlotResult.to_canvas",
     "plasma_plots.tikz_backend.to_tikz",
 ]
 RESULTS = [
