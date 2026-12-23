@@ -139,6 +139,14 @@ def _in_notebook() -> bool:
     return "inline" in matplotlib.get_backend()
 
 
+def _in_kernel() -> bool:
+    """Whether the code runs in a Jupyter kernel, which shows Plotly figures with any backend."""
+    import sys
+
+    ipython = sys.modules.get("IPython")  # a kernel has imported it
+    return ipython is not None and hasattr(ipython.get_ipython(), "kernel")
+
+
 def _display_figure(fig):
     """Display a figure as a notebook cell result, exactly once.
 
