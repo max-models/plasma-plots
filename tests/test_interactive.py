@@ -3,6 +3,7 @@ the color bar of vtk.js scenes, decimated exports and the conversion of log scal
 contours and paths in axes coordinates."""
 
 import warnings
+from types import SimpleNamespace
 
 import matplotlib
 
@@ -258,3 +259,21 @@ def test_a_figure_block_displays_itself_in_a_notebook(monkeypatch):
     with plasma_plots.figure(backend="plotly") as fig:
         energy().plasma.plot.timeseries(ax=fig[0])
     assert len(shown) == 1, "outside a notebook the block shows nothing"
+
+
+def test_a_figure_block_displays_itself_in_a_kernel_that_draws_off_screen(monkeypatch):
+    """A docs build runs the notebooks with the agg backend."""
+    import IPython
+
+    shown = []
+    monkeypatch.setattr(go.Figure, "show", lambda self, *a, **k: shown.append(self))
+    monkeypatch.setattr(matplotlib, "get_backend", lambda: "agg")
+    for shell, count in (
+        (None, 0),
+        (SimpleNamespace(), 0),
+        (SimpleNamespace(kernel=1), 1),
+    ):
+        monkeypatch.setattr(IPython, "get_ipython", lambda shell=shell: shell)
+        with plasma_plots.figure(backend="plotly") as fig:
+            energy().plasma.plot.timeseries(ax=fig[0])
+        assert len(shown) == count

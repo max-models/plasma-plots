@@ -233,7 +233,7 @@ class Figure:
         return self
 
     def __exit__(self, *exc):
-        from .plotting import _in_notebook
+        from .plotting import _in_kernel, _in_notebook
 
         _collecting.remove(self.results)
         _drawing.reset(self._token)
@@ -241,12 +241,13 @@ class Figure:
             self._finish()
             # In a notebook the inline backend shows a Matplotlib figure at the end of the cell;
             # a Plotly figure is shown here, at the end of the block, so a notebook reads the
-            # same with either backend (and not again as the cell result).
+            # same with either backend (and not again as the cell result), also where Matplotlib
+            # draws off screen, as in a kernel that builds a docs page.
             if (
                 self._finish_as == "plotly"
                 and self.axes is not None
                 and any(ax.has_data() for ax in self.axes.ravel())
-                and _in_notebook()
+                and (_in_notebook() or _in_kernel())
             ):
                 self._result.show()
         return False
