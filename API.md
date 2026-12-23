@@ -38,8 +38,8 @@ at https://max-models.github.io/plasma-plots.
   `run.plasma.plot.overview()` (and `.density()`, `.fields()`, `.scalars()`), and
   `run.plasma.data.markers()` brings marker samples into the marker layout.
 - **Return values.** Plots return a `PlotResult` (`.fig`, `.ax`, `.artists`, `.fit_results`,
-  `.data`, `.save(path)`, `.show()`, `.to_plotly()`, `.to_tikz()`); Matplotlib animations a
-  `FuncAnimation`;
+  `.data`, `.save(path)`, `.show()`, `.to_plotly()`, `.to_tikz()`, `.to_canvas()`);
+  Matplotlib animations a `FuncAnimation`;
   PyVista views a `pyvista.Plotter`; analysis methods labeled xarray objects (which have
   `.plasma` again) or small result dataclasses (`FitResult`, `OscillationFit`, ...).
   `array.plasma.data.<plot>(...)` returns the data a plot would draw, without drawing it.
@@ -626,6 +626,9 @@ Spectral diagnostics of a run's products, as out.analysis.<kind>(product, ...).
   - e.g. `animation_to_plotly(animation).write_html("phi.html")`
 - `plasma_plots.plotting.PlotResult.to_tikz(*, close=False, **options)`: The same result with the figure converted to TikZ/pgfplots code for LaTeX.
   - e.g. `plot_timeseries(energy, fit=GrowthFit(window=(5.0, 20.0))).to_tikz().save("energy.tex")`
+- `plasma_plots.plotting.PlotResult.to_canvas(*, close=False, strict=True, **options)`: The figure as a maxplotlib canvas, to edit it, add to it or export it from there.
+  - e.g. `canvas = plot_lineout(phi.isel(t=-1, eta2=0, eta3=0)).to_canvas()`
+  - e.g. `canvas.subplot(0, 0).axhline(0.0, color="gray")`
 - `plasma_plots.tikz_backend.to_tikz(figure, **options)`: Convert a drawn Matplotlib figure into a TikZ/pgfplots figure.
   - e.g. `figure = to_tikz(plot_lineout(phi.isel(t=-1, eta2=0, eta3=0)).fig)`
   - e.g. `figure.savefig("phi.tex")`

@@ -550,6 +550,69 @@ class PlotResult:
             plt.close(self.fig)
         return result
 
+    def to_canvas(self, *, close: bool = False, strict: bool = True, **options):
+        """The figure as a maxplotlib canvas, to edit it, add to it or export it from there.
+
+        The canvas is a copy: its panels, labels, limits, lines and colour maps no longer depend
+        on the figure, which may be closed. To put several plots into one canvas, draw them into
+        one :func:`plasma_plots.figure` and convert its ``result``.
+
+        Every part of the figure is drawn by the canvas's Matplotlib backend. Its Plotly and TikZ
+        backends refuse what they cannot draw, such as a colour bar; use :meth:`to_plotly` and
+        :meth:`to_tikz` for these.
+
+        Parameters
+        ----------
+        close : bool, optional
+            Close the Matplotlib figure afterwards. Default: ``False``.
+        strict : bool, optional
+            Raise instead of warning when a part of the figure cannot be converted. Default:
+            ``True``.
+        **options
+            Passed to ``maxplotlib.Canvas.from_matplotlib``, e.g. ``fallback`` or ``figsize``.
+
+        Returns
+        -------
+        maxplotlib.Canvas
+            The canvas, one subplot per panel.
+
+        Raises
+        ------
+        ImportError
+            If maxplotlib is not installed.
+        TypeError
+            For a Plotly or a TikZ figure, or an animation.
+        NotImplementedError
+            If ``strict`` and a part of the figure cannot be converted; the message names it.
+
+        See Also
+        --------
+        plasma_plots.figure : Several plots in one figure.
+
+        Examples
+        --------
+        >>> canvas = plot_lineout(phi.isel(t=-1, eta2=0, eta3=0)).to_canvas()
+        >>> canvas.subplot(0, 0).axhline(0.0, color="gray")
+        >>> canvas.savefig("phi.pdf")
+        """
+        try:
+            from maxplotlib import Canvas
+        except ImportError as error:
+            raise ImportError(
+                "a canvas needs maxplotlib: uv pip install 'plasma-plots[tikz]'"
+            ) from error
+
+        if not isinstance(self.fig, matplotlib.figure.Figure):
+            kind = "Plotly figure" if self._plotly else type(self.fig).__name__
+            raise TypeError(
+                f"a {kind} cannot be converted to a maxplotlib canvas; draw the plot with "
+                "backend='matplotlib', and of an animation the one frame to convert"
+            )
+        canvas = Canvas.from_matplotlib(self.fig, strict=strict, **options)
+        if close:
+            plt.close(self.fig)
+        return canvas
+
     def __repr__(self):
         return f"{type(self).__name__}(fig={self.fig!r})"
 

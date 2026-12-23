@@ -118,6 +118,31 @@ Runs in the shared max-models output format are plotted without a conversion ste
 `run.plasma.data.markers()` brings its marker samples into the marker layout. See
 [plasma-data output](/plasma-plots/guides/plasma-data/).
 
+## maxplotlib
+
+`to_canvas()` turns a finished plot into a
+[maxplotlib](https://github.com/max-models/maxplotlib) canvas, a copy that can be
+edited, added to and exported from there. Draw several plots into one figure to
+get them in one canvas:
+
+```python
+with plasma_plots.figure(2, 1, sharex=True) as fig:
+    energy.plasma.plot.timeseries(logy=True, ax=fig[0])
+    drift.plasma.plot.timeseries(ax=fig[1])
+canvas = fig.result.to_canvas()
+
+# the panels are maxplotlib subplots
+canvas.subplot(0, 0).axvline(5.0, color="gray", linestyle="dashed")
+canvas.subplot(1, 0).set_ylabel("momentum drift")
+canvas.savefig("energies.pdf")
+```
+
+Leave a panel of the figure empty to fill it with maxplotlib. The canvas draws
+every part of the plot with Matplotlib; its other backends refuse a colour bar,
+so use `backend="plotly"` or `backend="tikz"` of plasma-plots for colour maps.
+A plot with a part that cannot be converted raises an error that names it.
+This needs maxplotlib: `uv pip install "plasma-plots[tikz]"`.
+
 ## Figures for papers and pages
 
 The same calls give LaTeX figures with `backend="tikz"` (see
