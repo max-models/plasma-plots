@@ -150,9 +150,10 @@ modes[0].potential  # the eigenfunction on modes[0].x
 
 The modes come sorted, the fastest-growing first. In a periodic slab the
 profiles fall on one side and rise on the other, so each mode has a partner
-that grows equally fast with the opposite frequency; both are in the list. The
-search starts from the local dispersion relation along x; give `guesses=` for
-one mode of interest. `ion_response` is the local kinetic response behind it,
+that grows equally fast with the opposite frequency. The growing modes are
+counted by the argument principle and all of them are in the list (a warning
+says if not), and those damped modes that the local dispersion relation along x
+leads to. Give `guesses=` for one mode of interest. `ion_response` is the local kinetic response behind it,
 continued below the real axis for damped modes.
 
 ![Growth rate of the slab ITG mode against the wavenumber across the field, for three parallel wavenumbers](../../../assets/figures/theory_slab_itg.png)

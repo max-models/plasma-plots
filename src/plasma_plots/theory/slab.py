@@ -38,6 +38,7 @@ mode; in a periodic slab it grows equally fast on both sides of the hot region:
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 
 import numpy as np
@@ -47,6 +48,8 @@ from plasma_plots.theory.kinetic import _newton, _out, _response
 from plasma_plots.theory.special import plasma_dispersion
 
 _SQRT2 = np.sqrt(2.0)
+#: The points of the first search for the modes of a finer slab.
+COARSE = 128
 
 
 def _positive(name, values):
@@ -250,6 +253,7 @@ class _Slab:
         density = profile("density", density)
         temperature = profile("ion_temperature", ion_temperature)
         electrons = profile("electron_temperature", electron_temperature)
+        self.profiles = density, temperature, electrons
         self.ky, self.k_parallel = ky, k_parallel
         self.density = density[inside]
         self.temperature = temperature[inside]
@@ -334,6 +338,254 @@ class _Slab:
             if active.size == 0:
                 break
         return omega, phi, converged
+
+    def determinant(self, omega):
+        """ln det A(ω) up to a constant, and its derivative in ω, ``(m,)`` each.
+
+        Row i of A φ = 0 gives φ_{i+1} from φ_i and φ_{i−1}. Over the whole slab that is a
+        2 × 2 matrix M(ω) with det M = 1, and a mode is a periodic φ (trace M = 2) or, between
+        walls, one that starts and ends at zero. No pole: the response is entire in ω.
+        """
+        diagonal, slope = self.diagonal(omega), -self.ions(omega, derivative=1)
+        # the steps (φ_i, φ_{i−1}) → (φ_{i+1}, φ_i) as ((a, b), (c, d)), and d/dω of them
+        right, left = self.right[:, None], self.left[:, None]
+        zero = np.zeros_like(diagonal)
+        steps = (diagonal / right, zero - left / right, zero + 1, zero)
+        slopes = (slope / right, zero, zero, zero)
+        size = np.zeros(omega.size)  # the logarithm of all factors
+        while steps[0].shape[0] > 1:
+            n = steps[0].shape[0]
+            odd = [m[n - 1 :] if n % 2 else m[:0] for m in (*steps, *slopes)]
+            (a, b, c, d), (p, q, r, t) = (
+                [m[1 : n - n % 2 : 2] for m in part] for part in (steps, slopes)
+            )
+            (e, f, g, h), (u, v, w, x) = (
+                [m[0 : n - n % 2 : 2] for m in part] for part in (steps, slopes)
+            )
+            products = [a * e + b * g, a * f + b * h, c * e + d * g, c * f + d * h]
+            changes = [
+                p * e + q * g + a * u + b * w,
+                p * f + q * h + a * v + b * x,
+                r * e + t * g + c * u + d * w,
+                r * f + t * h + c * v + d * x,
+            ]
+            # evanescent solutions grow without bound: keep the products near one
+            factor = 1.0 / np.max([np.abs(m) for m in products], axis=0)
+            size = size + np.sum(np.log(factor), axis=0)
+            both = [
+                np.concatenate([m * factor, rest])
+                for m, rest in zip((*products, *changes), odd, strict=True)
+            ]
+            steps, slopes = both[:4], both[4:]
+        value, change = steps[0][0], slopes[0][0]
+        if self.periodic:
+            value, change = (
+                value + steps[3][0] - 2 * np.exp(size),
+                change + slopes[3][0],
+            )
+        return np.log(value) - size, change / value
+
+    def contour(self, box, resolution=1.0, rounds=30):
+        """ln det A and its derivative around the rectangle ``box = (left, right, floor, top)``.
+
+        Returns the points, the change of ln det A between them and its derivative at them, or
+        None if the path cannot be resolved. Points are added until neither the change nor the
+        derivative lets a turn hide between two of them (at a ``resolution`` of 1).
+        """
+        left, right, floor, top = box
+        # dense near the slow frequencies, where the modes and the Landau resonances are
+        slow = np.geomspace(1e-5 * self.scale, 10 * self.scale, 100)
+        along = np.concatenate([-slow[::-1], [0.0], slow])
+        along = [left, *along[(along > left) & (along < right)], right]
+        up = [floor, *slow[(slow > floor) & (slow < top)], top]
+        path = np.concatenate(
+            [
+                np.array(along) + 1j * floor,
+                right + 1j * np.array(up[1:]),
+                np.array(along[-2::-1]) + 1j * top,
+                left + 1j * np.array(up[-2::-1]),
+            ]
+        )
+        value, slope = self.determinant(path)
+        for _ in range(rounds):
+            change = np.diff(value)
+            change = change.real + 1j * np.angle(np.exp(1j * change.imag))
+            if not np.isfinite(change).all():
+                return None
+            steps = np.abs(np.diff(path))
+            wide = (
+                np.maximum(np.abs(slope[1:]), np.abs(slope[:-1])) * steps > resolution
+            )
+            wide |= np.abs(change) > 0.8 * resolution
+            if not wide.any():
+                return path, change, slope
+            at = np.flatnonzero(wide)
+            middle = 0.5 * (path[at] + path[at + 1])
+            more = self.determinant(middle)
+            path = np.insert(path, at + 1, middle)
+            value = np.insert(value, at + 1, more[0])
+            slope = np.insert(slope, at + 1, more[1])
+        return None
+
+    def count(self, box):
+        """The number of modes in the rectangle of :meth:`contour`; None if unresolved."""
+        around = self.contour(box)
+        if around is None:
+            return None
+        return round(around[1].imag.sum() / (2 * np.pi))
+
+    def remaining(self, known, box, rng, depth=12):
+        """Estimates of the modes in the rectangle besides ``known``.
+
+        The integral of ω^k d ln det A around it is 2πi times the sum of ω^k over its modes
+        (Delves and Lyness 1967); without the known ones the sums give a polynomial. A
+        rectangle with more than a few others is cut in two.
+        """
+        left, right, floor, top = box
+        around = self.contour(box, resolution=0.5)
+        inside = known[(known.real > left) & (known.real < right)]
+        inside = inside[(inside.imag > floor) & (inside.imag < top)]
+        number = 0
+        if around is not None:
+            path, change, slope = around
+            number = round(change.imag.sum() / (2 * np.pi)) - inside.size
+        if (around is None or number > 3) and depth:
+            # not in the middle, where the purely growing modes of a symmetric slab lie
+            part = rng.uniform(0.35, 0.65)
+            if right - left > 2 * (top - floor):
+                middle = left + part * (right - left)
+                halves = (left, middle, floor, top), (middle, right, floor, top)
+            else:
+                middle = floor * (top / floor) ** part
+                halves = (left, right, floor, middle), (left, right, middle, top)
+            found = [self.remaining(known, half, rng, depth - 1) for half in halves]
+            return np.concatenate(found)
+        if number <= 0:
+            return np.empty(0, dtype=complex)
+        # ln det A between two points as the cubic with its values and derivatives
+        nodes, weights = np.polynomial.legendre.leggauss(6)
+        at, weights = 0.5 * (nodes[:, None] + 1), 0.5 * weights[:, None]
+        step = np.diff(path)
+        rate = (
+            6 * at * (1 - at) * change
+            + (1 - 4 * at + 3 * at**2) * step * slope[:-1]
+            + (3 * at**2 - 2 * at) * step * slope[1:]
+        )
+        centre, size = 0.5 * (left + right) + 1j * floor, max(right - left, top - floor)
+        points = (path[:-1] + at * step - centre) / size
+        powers = np.arange(1, number + 1)
+        sums = np.array(
+            [
+                np.sum(weights * rate * points**k) / (2j * np.pi)
+                - np.sum(((inside - centre) / size) ** k)
+                for k in powers
+            ]
+        )
+        # Newton's identities: the polynomial with these sums of powers of its roots
+        polynomial = np.ones(number + 1, dtype=complex)
+        for k in powers:
+            polynomial[k] = -np.sum(polynomial[:k][::-1] * sums[:k]) / k
+        return centre + np.roots(polynomial) * size
+
+    def others(self, known, floor, reach, rng, sums=False, tol=1e-7, maxiter=40):
+        """Modes in the rectangle of :meth:`count` besides ``known``, by Newton's method.
+
+        On det A(ω)/Π(ω − known), which has no zero at the known modes any more, from
+        frequencies drawn by ``rng`` or, with ``sums``, from those of :meth:`remaining`.
+        """
+        # from slow resonant modes to fast drift waves, and around the known ones
+        between = np.array([[30 * floor, 0.2 * reach]] * 2)
+        if known.size:
+            between[1] = 0.5 * np.abs(known).min(), 2 * np.abs(known).max()
+        lower, upper = np.log(np.repeat(between, 48, axis=0)).T
+        sizes = np.exp(rng.uniform(lower, upper))
+        omega = sizes * np.exp(1j * rng.uniform(0.0, np.pi, sizes.size))
+        if sums:
+            # in a rectangle around the known ones, or else in the whole
+            near = min(1.5 * np.abs(known).max(initial=0.0), reach)
+            for size in (near, reach) if known.size else (reach,):
+                left = self.remaining(known, (-size, size, floor, size), rng)
+                if left.size:
+                    omega = left
+                    break
+        found = []
+        for _ in range(maxiter):
+            _, change = self.determinant(omega)
+            change = change - np.sum(1.0 / (omega[:, None] - known), axis=1)
+            step = 1.0 / change
+            # steps no longer than half the frequency: far from the modes det A is flat
+            step = step * np.minimum(1.0, 0.5 * np.abs(omega) / np.abs(step))
+            omega = omega - step
+            done = np.abs(step) <= tol * np.abs(omega)
+            found.extend(omega[done])
+            # far below the axis det A grows without bound, and no start comes back
+            near = (np.abs(omega) < reach) & (omega.imag > -np.abs(omega.real) - floor)
+            omega = omega[~done & near]
+            if omega.size == 0:
+                break
+        new = []
+        for w in found:
+            if floor < w.imag < reach and abs(w.real) < reach:
+                if all(abs(w - other) > 1e-8 * abs(w) for other in new):
+                    new.append(w)
+        return np.array(new, dtype=complex)
+
+    def complete(self, omega, phi):
+        """Add the growing modes that are missing.
+
+        Returns the frequencies and vectors, and how many are still missing (None if the
+        growing modes cannot be counted).
+        """
+        # the undamped waves of cold ions lie on the real axis: count above it
+        floor = 1e-5 * self.scale
+        # beyond this |ω| the response of the ions is below n/T_e: no mode
+        reach = 10 * self.scale
+        number = self.count((-reach, reach, floor, reach))
+        growing = omega[omega.imag > floor]
+        rng = np.random.default_rng(0)
+        for attempt in range(20):
+            if number is None or growing.size >= number:
+                break
+            new = self.others(growing, floor, reach, rng, sums=attempt % 2 == 1)
+            new = new[: number - growing.size]
+            if new.size == 0:
+                continue
+            vectors = rng.standard_normal((self.density.size, new.size))
+            # At a mode's frequency a few solves leave its potential only. (No refinement by
+            # polish: it can go over to a neighbour, whose potential looks much the same.)
+            for _ in range(4):
+                vectors = self.solve(self.diagonal(new), vectors)
+                vectors = vectors / np.abs(vectors).max(axis=0)
+            kept = np.isfinite(vectors).all(axis=0)
+            new, vectors = new[kept], vectors[:, kept]
+            omega, phi = np.append(omega, new), np.hstack([phi, vectors])
+            growing = np.append(growing, new)
+        return omega, phi, None if number is None else max(number - growing.size, 0)
+
+    def search(self, coarse=None):
+        """All growing modes and some damped ones: what :meth:`complete` returns.
+
+        ``coarse`` is the same slab on fewer points: its modes are the starts then.
+        """
+        if coarse is None:
+            omega, centres = self.starts()
+            phi = self.bumps(centres)
+        else:
+            omega, phi, _ = coarse.search()
+            x, xp = self.x[self.inside], coarse.x[coarse.inside]
+            period = self.length if self.periodic else None
+            # between walls φ is flat from the outermost point on: a start only
+            phi = np.stack([np.interp(x, xp, v, period=period) for v in phi.T], axis=-1)
+        return self.complete(*self.distinct(*self.polish(omega, phi)))
+
+    @staticmethod
+    def distinct(omega, phi, converged):
+        """The converged modes, each once."""
+        first = []
+        for i in np.flatnonzero(converged):
+            if all(abs(omega[i] - omega[j]) > 1e-8 * abs(omega[j]) for j in first):
+                first.append(i)
+        return omega[first], phi[:, first]
 
     @property
     def scale(self):
@@ -433,10 +685,13 @@ def slab_modes(
     A slab has many modes: radial harmonics, and in a periodic slab a pair on the two sides of a
     symmetric profile that grow equally fast and move in opposite directions. The modes come
     sorted by growth, the fastest-growing first, and of an equally growing pair the one with the
-    lower Re ω first; both are returned. They are found from many starts, the roots of
-    the local dispersion relation along x, so the first one is the fastest growing unless the
-    potential of a faster one resembles none of these; for one mode of interest, give
-    ``guesses``, or take the mode nearest to a frequency out of the list.
+    lower Re ω first. They are found from many starts, the roots of the local dispersion
+    relation along x. The growing modes are then counted (the turns of det A(ω) around the
+    upper half plane, for growth rates above 10⁻⁵ of the largest k∥ √(T_i + T_e) plus
+    diamagnetic frequencies) and the missing ones added, so that the list holds all of them,
+    and the first is the fastest growing. Of the damped modes it holds those that a start has
+    led to. For one mode of interest take the one nearest to a frequency out of the list, or
+    give ``guesses``.
 
     Parameters
     ----------
@@ -460,20 +715,28 @@ def slab_modes(
         λ_D = √(ε₀T₀/(n₀e²)) in units of ρ₀, for the vacuum term of the field equation.
         Default: ``0.0`` (left out: a quasi-neutral plasma).
     guesses : complex or array_like of complex, optional
-        Starting frequencies, used instead of the built-in ones.
+        Starting frequencies, used instead of the built-in ones; the growing modes are not
+        counted then. Several give the modes that any of them leads to, sorted likewise: the
+        first is the fastest growing of those.
 
     Returns
     -------
     list of SlabMode
         The modes found, from the fastest-growing to the most damped; empty if no start
-        converged. Without a gradient every mode is damped.
+        converged. Without a gradient every mode is damped. Modes that coincide (a slab that
+        holds the same profile twice) are listed once each if they grow.
 
     Raises
     ------
     ValueError
         If ``k_parallel`` is zero, a profile is not positive or does not fit the grid,
         ``points`` is below 4, ``length`` is not positive, ``ky`` not finite,
-        ``debye_length`` negative or ``boundary`` unknown.
+        ``debye_length`` negative, ``boundary`` unknown, or ``guesses`` empty or not finite.
+
+    Warns
+    -----
+    RuntimeWarning
+        If a growing mode is known to be missing from the list, or they could not be counted.
 
     See Also
     --------
@@ -499,7 +762,7 @@ def slab_modes(
     """
     if boundary not in ("periodic", "zero"):
         raise ValueError(f"boundary must be 'periodic' or 'zero'; got {boundary!r}")
-    if points != int(points) or points < 4:
+    if not np.isfinite(points) or points != int(points) or points < 4:
         raise ValueError(f"points must be a whole number of at least 4; got {points!r}")
     if not (np.isfinite(length) and length > 0):
         raise ValueError(f"length must be positive; got {length!r}")
@@ -507,34 +770,58 @@ def slab_modes(
         raise ValueError(f"ky must be finite; got {ky!r}")
     if not (np.isfinite(debye_length) and debye_length >= 0):
         raise ValueError(f"debye_length must not be negative; got {debye_length!r}")
-    slab = _Slab(
-        float(ky),
-        float(k_parallel),
-        density,
-        ion_temperature,
-        electron_temperature,
-        float(length),
-        int(points),
-        boundary == "periodic",
-        float(debye_length),
-    )
+    points = int(points)
+
+    def slab_of(density, ion_temperature, electron_temperature, points):
+        return _Slab(
+            float(ky),
+            float(k_parallel),
+            density,
+            ion_temperature,
+            electron_temperature,
+            float(length),
+            points,
+            boundary == "periodic",
+            float(debye_length),
+        )
+
+    profiles = (density, ion_temperature, electron_temperature)
+    slab = slab_of(*profiles, points)
+    if guesses is not None:
+        guesses = np.asarray(guesses, dtype=complex).ravel()
+        if guesses.size == 0 or not np.isfinite(guesses).all():
+            raise ValueError("guesses must be one or more finite frequencies")
     slab.ions(np.zeros(1))  # refuses k_parallel = 0 before any search
     with np.errstate(all="ignore"):
         if guesses is None:
-            omega, centres = slab.starts()
+            coarse = None
+            if points > 2 * COARSE:
+                cells = np.arange(COARSE if slab.periodic else COARSE + 1) / COARSE
+                period = length if slab.periodic else None
+                coarse = slab_of(
+                    *(
+                        np.interp(cells * length, slab.x, values, period=period)
+                        for values in slab.profiles
+                    ),
+                    COARSE,
+                )
+            omega, phi, missing = slab.search(coarse)
         else:
-            guesses = np.asarray(guesses, dtype=complex).ravel()
             size = slab.density.size
             at = np.unique(np.linspace(0, size - 1, 16).round().astype(int))
             omega, centres = np.repeat(guesses, at.size), np.tile(at, guesses.size)
-        omega, phi, converged = slab.polish(omega, slab.bumps(centres))
-    omega, phi = omega[converged], phi[:, converged]
-    modes, seen = [], []
+            omega, phi = slab.distinct(*slab.polish(omega, slab.bumps(centres)))
+            missing = 0
+    if missing is None or missing > 0:
+        found = "could not be counted" if missing is None else f"lack {missing}"
+        warnings.warn(
+            f"slab_modes: the growing modes {found}; the list may not hold the fastest",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+    modes = []
     # equal growth rates differ in the last digits only: order those by Re ω
     for i in np.lexsort((omega.real, -_rounded(omega, digits=8)[1])):
-        if any(abs(omega[i] - other) <= 1e-8 * abs(other) for other in seen):
-            continue
-        seen.append(omega[i])
         potential = np.zeros(slab.x.shape, dtype=complex)
         potential[slab.inside] = phi[:, i]
         potential = potential / potential[np.argmax(np.abs(potential))]

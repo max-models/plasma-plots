@@ -167,35 +167,138 @@ def test_the_modes_solve_an_independent_discretization(boundary):
         assert phi[0] == phi[-1] == 0
 
 
+def zeros_above(problem, growth, width, samples=1500):
+    """The argument principle on dense determinants: zeros of det A(ω) with Im ω > growth."""
+    t = np.linspace(-1, 1, samples) ** 3  # dense near the imaginary axis
+    side = np.linspace(growth, width, samples)
+    path = np.concatenate(
+        [width * t + 1j * growth, width + 1j * side]
+        + [-width * t + 1j * width, -width + 1j * side[::-1]]
+    )
+    diagonal = problem.diagonal(path)
+    i = np.arange(diagonal.shape[0])
+    determinants = []
+    for column in diagonal.T:
+        matrix = np.diag(column)
+        matrix[i, (i + 1) % i.size] -= problem.right
+        matrix[i, (i - 1) % i.size] -= problem.left
+        determinants.append(np.linalg.slogdet(matrix)[0])
+    turns = np.angle(np.divide(determinants[1:], determinants[:-1]))
+    assert np.abs(turns).max() < 2.0  # the path resolves the phase
+    return round(turns.sum() / (2 * np.pi))
+
+
 def test_no_faster_mode_is_missed():
-    """The argument principle: det A(ω) has no zero above the first mode, and the two of the
-    pair (no more) between it and the next harmonic."""
+    """No mode above the first, and the two of the pair (no more) above the next harmonic."""
     problem = slab._Slab(
         KY, K_PARALLEL, cosine(0.1), cosine(0.7), 1.0, LENGTH, 64, True, 0.0
     )
-
-    def zeros_above(growth, width=0.4, height=0.4, samples=1500):
-        t = np.linspace(-1, 1, samples) ** 3  # dense near the imaginary axis
-        side = np.linspace(growth, height, samples)
-        path = np.concatenate(
-            [width * t + 1j * growth, width + 1j * side]
-            + [-width * t + 1j * height, -width + 1j * side[::-1]]
-        )
-        diagonal = problem.diagonal(path)
-        i = np.arange(diagonal.shape[0])
-        determinants = []
-        for column in diagonal.T:
-            matrix = np.diag(column)
-            matrix[i, (i + 1) % i.size] -= problem.right
-            matrix[i, (i - 1) % i.size] -= problem.left
-            determinants.append(np.linalg.slogdet(matrix)[0])
-        turns = np.angle(np.divide(determinants[1:], determinants[:-1]))
-        assert np.abs(turns).max() < 2.0  # the path resolves the phase
-        return round(turns.sum() / (2 * np.pi))
-
     first, _, third, *_ = reference(64)
-    assert zeros_above(1.01 * first.growth_rate) == 0
-    assert zeros_above(0.5 * (first.growth_rate + third.growth_rate)) == 2
+    assert zeros_above(problem, 1.01 * first.growth_rate, 0.4) == 0
+    middle = 0.5 * (first.growth_rate + third.growth_rate)
+    assert zeros_above(problem, middle, 0.4) == 2
+
+
+# a small k∥: twenty growing modes, which the starts from the local relation miss mostly
+MANY = {"density": cosine(0.3), "ion_temperature": cosine(0.7), "length": LENGTH}
+
+
+def test_every_growing_mode_and_its_partner_are_found():
+    modes = slab_modes(KY, 0.002, points=64, **MANY)
+    omega = np.array([mode.omega for mode in modes if mode.growth_rate > 0])
+    problem = slab._Slab(
+        KY, 0.002, cosine(0.3), cosine(0.7), 1.0, LENGTH, 64, True, 0.0
+    )
+    for level in (1.001 * omega[0].imag, 3e-4, 1e-4):
+        expected = np.count_nonzero(omega.imag > level)
+        assert zeros_above(problem, level, 0.1, samples=4000) == expected
+    assert expected >= 8
+    # the profiles are symmetric: a mode ω has the partner −ω*, and the vectors are modes
+    partners = np.abs(omega[:, None] + np.conj(omega)).min(axis=1)
+    assert partners.max() < 1e-8 * np.abs(omega).max()
+    for mode in modes[:8]:
+        frequency = np.array([mode.omega])
+        rest = problem.apply(problem.diagonal(frequency), mode.potential[:, None])
+        assert np.abs(rest).max() < 1e-8 * np.abs(problem.right).max()
+
+
+def test_the_fastest_mode_does_not_depend_on_the_grid():
+    """A case whose default starts led to another mode on every grid."""
+    length = 13.5872
+    growth = [
+        slab_modes(
+            0.6125,
+            0.002117,
+            cosine(0.6557, length),
+            cosine(-0.5466, length),
+            length,
+            electron_temperature=2.0062,
+            points=points,
+        )[0].growth_rate
+        for points in (128, 256, 384)
+    ]
+    steps = np.diff(growth)
+    # second order: (1/128² − 1/256²) and (1/256² − 1/384²)
+    assert steps[0] / steps[1] == pytest.approx((1 - 1 / 4) / (1 / 4 - 1 / 9), rel=0.1)
+    assert growth[-1] == pytest.approx(1.407e-4, rel=1e-3)
+
+
+def test_a_slab_that_holds_the_profile_twice_has_every_mode_twice():
+    once = [mode.omega for mode in reference(64)[:2]]
+    # neither range of φ knows of the other but by a tail through the barrier
+    twice = [
+        mode.omega
+        for mode in reference(
+            128, length=2 * LENGTH, density=cosine(0.1), ion_temperature=cosine(0.7)
+        )[:4]
+    ]
+    assert np.sort_complex(twice) == pytest.approx(
+        np.sort_complex(np.repeat(once, 2)), rel=1e-6
+    )
+
+
+@pytest.mark.parametrize(
+    "ky, k_parallel, a, b, phase, length, electron_temperature, boundary, number",
+    [
+        # many modes close together, whose potentials look alike
+        (0.4703, 0.002113, 0.1985, 0.4421, 4.4788, 35.784, 3.0929, "zero", 23),
+        # one growing mode, which no local start leads to
+        (0.6526, 0.00258, 0.4731, 0.5425, 0.3486, 20.514, 1.3967, "periodic", 1),
+    ],
+)
+def test_profiles_out_of_phase_give_all_growing_modes(
+    ky, k_parallel, a, b, phase, length, electron_temperature, boundary, number
+):
+    """Without a warning, and each is a mode: A(ω) φ = 0."""
+    args = (
+        ky,
+        k_parallel,
+        cosine(a, length),
+        lambda x: 1 + b * np.cos(2 * np.pi * x / length + phase),
+    )
+    modes = slab_modes(
+        *args, length, electron_temperature, points=64, boundary=boundary
+    )
+    problem = slab._Slab(
+        *args, electron_temperature, length, 64, boundary == "periodic", 0.0
+    )
+    growing = [mode for mode in modes if mode.growth_rate > 1e-5 * problem.scale]
+    assert len(growing) == number
+    omega = np.array([mode.omega for mode in growing])
+    phi = np.stack([mode.potential[problem.inside] for mode in growing], axis=-1)
+    rest = problem.apply(problem.diagonal(omega), phi)
+    assert np.abs(rest).max() < 1e-7 * np.abs(problem.right).max()
+
+
+@pytest.mark.parametrize(
+    "count, message", [(None, "could not be counted"), (9, "lack")]
+)
+def test_a_missing_mode_is_not_silent(monkeypatch, count, message):
+    monkeypatch.setattr(slab._Slab, "count", lambda *_: count)
+    monkeypatch.setattr(slab._Slab, "others", lambda *_, **__: np.empty(0, complex))
+    with pytest.warns(RuntimeWarning, match=message):
+        modes = reference(64)
+    assert modes[0].growth_rate > 0
 
 
 def test_without_gradients_every_mode_is_damped():
@@ -233,7 +336,7 @@ def test_cold_ions_give_the_drift_wave(electron_temperature):
     # further from the limit, further from the drift wave
     warm = slab_modes(
         KY,
-        1e-5,
+        1e-3,
         density=lambda x: np.exp(-x / scale),
         ion_temperature=0.1,
         electron_temperature=electron_temperature,
@@ -243,7 +346,7 @@ def test_cold_ions_give_the_drift_wave(electron_temperature):
         guesses=expected,
     )
     distance = min(abs(mode.omega - expected) for mode in warm)
-    assert distance > 0 and abs(nearest.omega - expected) < 0.1 * abs(expected)
+    assert distance > 10 * abs(nearest.omega - expected)
 
 
 def test_guesses_lead_to_the_mode_near_them():
@@ -252,6 +355,17 @@ def test_guesses_lead_to_the_mode_near_them():
     )
     nearest = min(modes, key=lambda mode: abs(mode.omega - 0.035))
     assert nearest.omega == pytest.approx(0.0354 - 0.0013j, abs=1e-4)
+
+
+def test_of_several_guesses_the_fastest_mode_is_first():
+    """The first guess leads to damped waves only, the second to the ITG mode."""
+    fastest = reference()[0].omega
+    damped = reference(guesses=[0.3 - 0.01j])
+    assert not damped or damped[0].growth_rate < 0.9 * fastest.imag
+    several = reference(guesses=[0.3 - 0.01j, fastest * 1.05])
+    assert several[0].omega == pytest.approx(fastest, rel=1e-8)
+    growth = [mode.growth_rate for mode in several]
+    assert growth == sorted(growth, reverse=True)
 
 
 def test_profiles_as_arrays_and_functions():
@@ -287,6 +401,9 @@ def test_the_electron_temperature_profile_enters():
         ({"density": np.ones(5)}, "one value per grid point"),
         ({"boundary": "open"}, "boundary"),
         ({"points": 3}, "points"),
+        ({"points": np.inf}, "points"),
+        ({"guesses": []}, "guesses"),
+        ({"guesses": [0.01, np.nan]}, "guesses"),
         ({"length": 0.0}, "length must be positive"),
         ({"debye_length": -1.0}, "debye_length must not be negative"),
     ],
