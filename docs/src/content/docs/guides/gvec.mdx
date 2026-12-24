@@ -74,8 +74,8 @@ ev.mod_B.plasma.plot.panels(
     sweep="zeta",
     coords="physical",
     plane="RZ",
-    nrows=1,
-    ncols=3,
+    nrows=3,
+    ncols=1,
     overlays={"coordinate_lines": {"rho": 4, "theta_P": 8}},
 )
 ```
@@ -133,8 +133,8 @@ planes.mod_B.plasma.plot.panels(
     sweep="zeta",
     coords="physical",
     plane="RZ",
-    nrows=1,
-    ncols=3,
+    nrows=3,
+    ncols=1,
     overlays={"coordinate_lines": {"rho": 4, "theta_P": 12}},
 )
 ```
@@ -155,7 +155,7 @@ boozer = plasma_plots.from_gvec(
         sfl="boozer",
     )
 )
-with plasma_plots.figure(1, 2) as fig:
+with plasma_plots.figure(2, 1) as fig:
     ev.mod_B.plasma.plot.slice(
         x="zeta", y="theta", rho=0.5, levels=12, ax=fig[0]
     )
@@ -165,10 +165,10 @@ with plasma_plots.figure(1, 2) as fig:
 ```
 
 A surface is a logical slice at one `rho`: here |B| on the surface `rho = 0.5`, over GVEC's
-logical angles (left) and over the Boozer angles of an `evaluate_sfl` grid (right); PEST's is
+logical angles (top) and over the Boozer angles of an `evaluate_sfl` grid (bottom); PEST's is
 `x="zeta", y="theta_P"`. `levels=12` adds contour lines.
 
-![|B| on the surface rho = 0.5 over GVEC's logical angles (left) and the Boozer angles (right), with contour lines](../../../assets/figures/gvec_surfaces.png)
+![|B| on the surface rho = 0.5 over GVEC's logical angles (top) and the Boozer angles (bottom), with contour lines](../../../assets/figures/gvec_surfaces.png)
 
 The data behind these plots: `boozer.mod_B.plasma.data.slice(x="zeta_B", y="theta_B", rho=0.5)` and the same of `ev.mod_B`.
 
@@ -251,7 +251,7 @@ takes the harmonics in whatever angles the field has.
 ## Profiles
 
 ```python
-with plasma_plots.figure(2, 2) as fig:
+with plasma_plots.figure(4, 1) as fig:
     ev.iota.plasma.plot.lineout(rationals=4, ax=fig[0])
     ev.p.plasma.plot.lineout(ax=fig[1])
     ev.plasma.analysis.surface_average("mod_B").plasma.plot.lineout(ax=fig[2])
@@ -286,8 +286,8 @@ ev.iota.plasma.plot.lineout(rationals=4, backend="plotly")
 
 </details>
 
-For a tokamak, the safety factor `q = 1/ι` works the same way; here with the tokamak's poloidal
-plane next to it:
+For a tokamak, the safety factor `q = 1/ι` works the same way; here below the tokamak's
+poloidal plane:
 
 ```python
 tok = plasma_plots.from_gvec(
@@ -306,7 +306,7 @@ tok = plasma_plots.from_gvec(
 )
 q = (1 / tok.iota).rename("q")
 q.attrs = {"label": "$q$", "nfp": 1}
-with plasma_plots.figure(1, 2) as fig:
+with plasma_plots.figure(2, 1) as fig:
     tok.mod_B.plasma.plot.slice(
         coords="physical",
         plane="RZ",
