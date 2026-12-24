@@ -189,7 +189,16 @@ MODULES = [
     "plasma_data",
     "pyvista_plots",
 ]
-THEORY = ["kinetic", "waves", "parameters", "orbits", "exact", "numerics", "special"]
+THEORY = [
+    "kinetic",
+    "slab",
+    "waves",
+    "parameters",
+    "orbits",
+    "exact",
+    "numerics",
+    "special",
+]
 
 
 def _default(value) -> str:

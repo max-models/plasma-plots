@@ -12,6 +12,9 @@ Everything here is plain numpy (no scipy) and independent of Struphy. The module
 * :mod:`~plasma_plots.theory.kinetic`: kinetic dispersion relations: Langmuir waves and Landau
   damping, ion-acoustic waves, beam-plasma, bump-on-tail and two-stream instabilities, Weibel,
   electron cyclotron drift instability.
+* :mod:`~plasma_plots.theory.slab`: ion-temperature-gradient modes and drift waves of a slab with
+  drift-kinetic ions and adiabatic electrons: the local ion response, and the radial modes of
+  given profiles.
 * :mod:`~plasma_plots.theory.waves`: fluid, MHD and cold-plasma waves: light waves, MHD waves at
   any angle, dissipative and Hall-MHD Alfvén waves, cold-plasma (Stix) waves, cutoffs and
   resonances, Faraday rotation, cavity modes, drift waves and Hasegawa–Wakatani, Alfvén and slow

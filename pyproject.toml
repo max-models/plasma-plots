@@ -29,6 +29,7 @@ classifiers = [
 dependencies = [
   "ipywidgets",
   "matplotlib",
+  "methodcard>=0.1",
   "numpy",
   "xarray",
 ]
@@ -102,6 +103,7 @@ packages.find.where = [
 # and the release use PyPI only.
 [tool.uv.sources]
 maxplotlibx = { git = "https://github.com/max-models/maxplotlib", branch = "devel" }
+methodcard = { git = "https://github.com/max-models/methodcard", branch = "devel" }
 scope-profiler = { git = "https://github.com/max-models/scope-profiler", branch = "devel" }
 
 [tool.ruff]
