@@ -23,7 +23,7 @@ planar = sheaths.child_langmuir(voltage, r_a - r_c)
 cyl = sheaths.langmuir_blodgett(voltage, r_a, r_c, geometry="cylindrical")
 sph = sheaths.langmuir_blodgett(voltage, r_a, r_c, geometry="spherical")
 
-fig, (ax_r, ax_i) = plt.subplots(1, 2, figsize=(10, 4), layout="constrained")
+fig, (ax_r, ax_i) = plt.subplots(2, 1, figsize=(6.5, 7), layout="constrained")
 ax_r.semilogx(ratio, cyl / planar, lw=2, label="coaxial cylinders")
 ax_r.semilogx(ratio, sph / planar, lw=2, label="concentric spheres")
 ax_r.axhline(1, color="k", ls=":", lw=1)

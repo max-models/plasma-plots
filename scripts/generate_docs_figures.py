@@ -363,15 +363,14 @@ save(distribution.plasma.plot.slice(x="eta1", y="v1", t=-1), "phase_space.png")
 
 moments = distribution.plasma.analysis.velocity_moments()
 final = moments.isel(t=-1)
-fig, axes = plt.subplots(1, 3, figsize=(12, 3.4), layout="constrained")
+fig, axes = plt.subplots(
+    3, 1, figsize=(6.5, 8.5), sharex=True, layout="constrained"
+)
 for ax, name in zip(axes, ("density", "mean_v1", "variance_v1")):
     array = final[name]
     ax.plot(array.eta1, array)
-    ax.set(
-        xlabel=axis_label(array, "eta1"),
-        ylabel=value_label(array),
-        title=array.attrs.get("label", name),
-    )
+    ax.set(ylabel=value_label(array), title=array.attrs.get("label", name))
+axes[-1].set_xlabel(axis_label(array, "eta1"))
 save_fig(fig, "velocity_moments.png")
 
 averaged = distribution.plasma.analysis.spatial_average()
@@ -1469,7 +1468,7 @@ cut = ring.plasma.data.lineout(x="eta1", t=-1, eta2=0.3, eta3=0)
 radius = 0.1 + 0.9 * cut.eta1
 densest = last.isel(last.argmax(...))
 fig, (ax_map, ax_cut) = plt.subplots(
-    1, 2, figsize=(10, 4.2), layout="constrained", width_ratios=(1, 1.2)
+    2, 1, figsize=(6.5, 8.5), layout="constrained", height_ratios=(1.5, 1)
 )
 filled = ax_map.contourf(last.X, last.Y, last, levels=12, cmap="viridis")
 ax_map.plot(float(densest.X), float(densest.Y), "w*", ms=12, label="maximum")
@@ -1516,12 +1515,12 @@ from plasma_plots.theory import (
 k_th = np.linspace(0.1, 0.6, 101)
 root = kinetic.langmuir(k_th)
 weak = kinetic.landau_damping_weak(k_th)
-fig, (ax_w, ax_g) = plt.subplots(1, 2, figsize=(10, 3.8), layout="constrained")
+fig, (ax_w, ax_g) = plt.subplots(
+    2, 1, figsize=(6.5, 7), sharex=True, layout="constrained"
+)
 ax_w.plot(k_th, root.real, label="kinetic root, langmuir()")
 ax_w.plot(k_th, kinetic.bohm_gross(k_th).real, "--", label="Bohm–Gross")
-ax_w.set(
-    xlabel=r"$k\lambda_D$", ylabel=r"$\omega/\omega_p$", title="Frequency"
-)
+ax_w.set(ylabel=r"$\omega/\omega_p$", title="Frequency")
 ax_g.semilogy(k_th, -root.imag, label="kinetic root")
 ax_g.semilogy(k_th, -weak.imag, "--", label="weak-damping formula")
 ax_g.set(
@@ -1570,7 +1569,7 @@ save(
 # Instabilities: bump-on-tail and two-stream growth rates, and the Weibel instability
 k_bot = np.linspace(0.05, 0.5, 120)
 k_ts = np.linspace(0.05, 1.2, 120)
-fig, (ax_e, ax_m) = plt.subplots(1, 2, figsize=(10, 3.8), layout="constrained")
+fig, (ax_e, ax_m) = plt.subplots(2, 1, figsize=(6.5, 7), layout="constrained")
 ax_e.plot(
     k_bot,
     kinetic.bump_on_tail(k_bot).imag,
@@ -1617,13 +1616,13 @@ save_fig(fig, "theory_instabilities.png")
 # MHD and cold-plasma waves: the Friedrichs diagram, and cold-plasma branches at 45°
 theta_f = np.linspace(0, 2 * np.pi, 361)
 speeds = waves.magnetosonic_speeds(theta_f, alfven_speed=1.0, sound_speed=0.6)
-fig = plt.figure(figsize=(10, 4), layout="constrained")
-ax_f = fig.add_subplot(1, 2, 1, projection="polar")
+fig = plt.figure(figsize=(6.5, 8.5), layout="constrained")
+ax_f = fig.add_subplot(2, 1, 1, projection="polar")
 for name, style in (("fast", "-"), ("shear Alfvén", "--"), ("slow", ":")):
     ax_f.plot(theta_f, np.abs(speeds[name]), style, label=name)
 ax_f.set_title(r"Phase speeds, $c_s/v_A$ = 0.6 ($\mathbf{B}$ along 0°)")
 ax_f.legend(fontsize="small", loc="lower left", bbox_to_anchor=(-0.15, -0.12))
-ax_c = fig.add_subplot(1, 2, 2)
+ax_c = fig.add_subplot(2, 1, 2)
 plasma = waves.electron_ion(
     plasma_frequency=1.0, cyclotron_frequency=0.6, mass_ratio=25
 )
@@ -1641,7 +1640,7 @@ ax_c.legend(fontsize="x-small", ncol=2)
 save_fig(fig, "theory_waves.png")
 
 # Hall MHD along B, and the toroidal Alfvén continuum with its TAE gap
-fig, (ax_h, ax_t) = plt.subplots(1, 2, figsize=(10, 3.8), layout="constrained")
+fig, (ax_h, ax_t) = plt.subplots(2, 1, figsize=(6.5, 7), layout="constrained")
 k_h = np.linspace(0.01, 4, 200)
 for name, omega in waves.hall_mhd_parallel(
     k_h, alfven_speed=1.0, ion_inertial_length=1.0
@@ -1701,9 +1700,7 @@ ax.legend(fontsize="small")
 save_fig(fig, "theory_drift_waves.png")
 
 # Orbits in a large-aspect-ratio tokamak: trapped fraction and bounce frequency
-fig, (ax_ft, ax_b) = plt.subplots(
-    1, 2, figsize=(10, 3.8), layout="constrained"
-)
+fig, (ax_ft, ax_b) = plt.subplots(2, 1, figsize=(6.5, 7), layout="constrained")
 eps_t = np.linspace(0.0, 0.5, 101)
 for approximation, style in (("exact", "-"), ("lin-liu", "--"), ("sqrt", ":")):
     ax_ft.plot(
@@ -1731,7 +1728,7 @@ save_fig(fig, "theory_orbits.png")
 # Exact solutions: the Sod shock tube and a dam break
 x_ex = np.linspace(0, 1, 800)
 sod = exact.sod_shock_tube(x_ex, 0.2)
-fig, (ax_s, ax_d) = plt.subplots(1, 2, figsize=(10, 3.8), layout="constrained")
+fig, (ax_s, ax_d) = plt.subplots(2, 1, figsize=(6.5, 7), layout="constrained")
 ax_s.plot(x_ex, sod.density, label="density")
 ax_s.plot(x_ex, sod.velocity, label="velocity")
 ax_s.plot(x_ex, sod.pressure, label="pressure")
@@ -1750,8 +1747,8 @@ save_fig(fig, "theory_exact.png")
 from plasma_plots.theory import equilibria  # noqa: E402
 from plasma_plots.theory.parameters import vacuum_permeability  # noqa: E402
 
-fig, ((ax_h, ax_bp), (ax_sv, ax_ty)) = plt.subplots(
-    2, 2, figsize=(10, 8), layout="constrained"
+fig, (ax_h, ax_bp, ax_sv, ax_ty) = plt.subplots(
+    4, 1, figsize=(6.5, 15), layout="constrained"
 )
 z_h = np.linspace(-4, 4, 400)  # z / L
 harris = equilibria.harris_sheet(
@@ -1835,9 +1832,7 @@ inset.legend(fontsize="xx-small")
 save_fig(fig, "theory_equilibria.png")
 
 # Numerics: phase errors of time integrators, and the dispersion of spline finite elements
-fig, (ax_p, ax_sp) = plt.subplots(
-    1, 2, figsize=(10, 3.8), layout="constrained"
-)
+fig, (ax_p, ax_sp) = plt.subplots(2, 1, figsize=(6.5, 7), layout="constrained")
 wdt = np.logspace(-2, 0, 100)
 for method in (
     "explicit_euler",
@@ -1874,7 +1869,7 @@ from plasma_plots.theory import collisions  # noqa: E402
 
 te_c = np.logspace(0, 4, 200)  # eV
 fig, (ax_l, ax_r, ax_s) = plt.subplots(
-    1, 3, figsize=(13, 3.8), layout="constrained"
+    3, 1, figsize=(6.5, 10.5), layout="constrained"
 )
 ax_l.semilogx(
     te_c, collisions.coulomb_logarithm(1e19, te_c), label="electron-ion"
@@ -1931,7 +1926,7 @@ save_fig(fig, "theory_collisions.png")
 from plasma_plots.theory import sheaths  # noqa: E402
 
 fig, (ax_lb, ax_p, ax_i) = plt.subplots(
-    1, 3, figsize=(13, 3.8), layout="constrained"
+    3, 1, figsize=(6.5, 10.5), layout="constrained"
 )
 ratio = np.linspace(1.05, 20, 200)  # r_a / r_c
 for geometry, label in (
@@ -1984,7 +1979,7 @@ from plasma_plots.theory import (
 )
 
 fig, (ax_e, ax_k, ax_a) = plt.subplots(
-    1, 3, figsize=(13, 3.8), layout="constrained"
+    3, 1, figsize=(6.5, 10.5), layout="constrained"
 )
 z_b = np.linspace(0.0, 1.0, 200)
 ax_e.plot(
@@ -2040,7 +2035,7 @@ save_fig(fig, "theory_beams.png")
 from plasma_plots.theory import magnetron  # noqa: E402
 
 fig, (ax_h, ax_v, ax_g) = plt.subplots(
-    1, 3, figsize=(13, 3.8), layout="constrained"
+    3, 1, figsize=(6.5, 10.5), layout="constrained"
 )
 volts = np.linspace(50, 1000, 200)
 ax_h.plot(
@@ -3043,7 +3038,7 @@ A_cp = xr.DataArray(
     name="A",
     attrs={"label": "$A$"},
 )
-with plasma_plots.figure(1, 2) as fig_cp:
+with plasma_plots.figure(2, 1) as fig_cp:
     A_cp.plasma.plot.critical_points(
         coords="physical", t=-1, eta3=0, ax=fig_cp[0]
     )
@@ -3106,7 +3101,7 @@ save(
     ),
     "marker_density.png",
 )
-with plasma_plots.figure(1, 2) as fig_df:
+with plasma_plots.figure(2, 1) as fig_df:
     markers_df.plasma.plot.lost_fraction(ax=fig_df[0])
     markers_df.plasma.plot.loss_map(ax=fig_df[1])
 save(fig_df, "losses.png")
@@ -3345,7 +3340,7 @@ markers_ps = xr.Dataset(
         "beam": ("marker", np.where(beam_ps > 0, "beam +", "beam -")),
     },
 )
-with plasma_plots.figure(1, 2, figsize=(11, 4)) as fig_ps:
+with plasma_plots.figure(2, 1, sharex=True) as fig_ps:
     markers_ps.plasma.plot.phase_space(
         x="x", v="vx", species="beam", t=-1, ax=fig_ps[0]
     )

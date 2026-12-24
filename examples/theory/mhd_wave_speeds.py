@@ -15,14 +15,14 @@ from plasma_plots.theory import waves
 theta = np.linspace(0.0, np.pi / 2, 200)
 branches = waves.mhd_waves(1.0, theta=theta, alfven_speed=1.0, sound_speed=0.5)
 
-fig = plt.figure(figsize=(9, 4), layout="constrained")
-ax = fig.add_subplot(1, 2, 1)
+fig = plt.figure(figsize=(6.5, 8), layout="constrained")
+ax = fig.add_subplot(2, 1, 1)
 for name, omega in branches.items():
     ax.plot(np.degrees(theta), omega.real, lw=2, label=name)
 ax.set(xlabel="angle to B [deg]", ylabel=r"$\omega/(k v_A)$", title="Phase speed")
 ax.legend(frameon=False)
 
-polar = fig.add_subplot(1, 2, 2, projection="polar")
+polar = fig.add_subplot(2, 1, 2, projection="polar")
 for name, omega in branches.items():
     polar.plot(
         np.r_[theta, -theta[::-1]],

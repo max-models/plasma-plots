@@ -101,7 +101,7 @@ peak_over_time = frames.max("t")  # the largest density each point reached
 The same selections drawn with plain matplotlib:
 
 ```python
-fig, (ax_map, ax_cut) = plt.subplots(1, 2)
+fig, (ax_map, ax_cut) = plt.subplots(2, 1)
 ax_map.contourf(last.X, last.Y, last, levels=12)
 ax_map.plot(densest.X, densest.Y, "w*")
 ax_cut.plot(radius, cut)

@@ -17,7 +17,7 @@ from plasma_plots.theory import magnetron
 e0, b, ln, mass = 1e4, 0.05, 0.01, 39.948  # V/m, T, m, argon
 k = np.linspace(10, 3000, 400)  # 1/m
 
-fig, (ax_k, ax_e) = plt.subplots(1, 2, figsize=(10, 4), layout="constrained")
+fig, (ax_k, ax_e) = plt.subplots(2, 1, figsize=(6.5, 7), layout="constrained")
 ax_k.plot(
     k,
     magnetron.simon_hoh_growth(k, e0, b, ln, mass) * 1e-6,

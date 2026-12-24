@@ -20,7 +20,7 @@ b_coax = magnetron.hull_cutoff(voltage=voltage, anode_radius=0.06, cathode_radiu
 field = np.geomspace(1e-3, 0.2, 100)
 flow = magnetron.brillouin_flow(field, radius=0.02)
 
-fig, (ax_h, ax_b) = plt.subplots(1, 2, figsize=(10, 4), layout="constrained")
+fig, (ax_h, ax_b) = plt.subplots(2, 1, figsize=(6.5, 7), layout="constrained")
 ax_h.loglog(voltage, b_planar * 1e3, lw=2, label="planar, $d$ = 5 cm")
 ax_h.loglog(voltage, b_coax * 1e3, lw=2, label=r"coaxial, $r_a$ = 6 cm, $r_c$ = 1 cm")
 ax_h.set(

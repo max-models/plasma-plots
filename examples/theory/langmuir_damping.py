@@ -15,12 +15,12 @@ from plasma_plots.theory import kinetic
 k = np.linspace(0.1, 0.6, 60)
 omega = kinetic.langmuir(k)
 
-fig, (ax_f, ax_g) = plt.subplots(1, 2, figsize=(10, 4), layout="constrained")
+fig, (ax_f, ax_g) = plt.subplots(
+    2, 1, figsize=(6.5, 7), sharex=True, layout="constrained"
+)
 ax_f.plot(k, omega.real, lw=2, label="kinetic")
 ax_f.plot(k, kinetic.bohm_gross(k).real, "--", lw=1.5, label="Bohm–Gross")
-ax_f.set(
-    xlabel=r"$k\lambda_D$", ylabel=r"$\mathrm{Re}\,\omega/\omega_p$", title="Frequency"
-)
+ax_f.set(ylabel=r"$\mathrm{Re}\,\omega/\omega_p$", title="Frequency")
 ax_f.legend(frameon=False)
 
 ax_g.semilogy(k, -omega.imag, lw=2)

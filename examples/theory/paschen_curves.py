@@ -18,12 +18,11 @@ pd = np.geomspace(0.1, 1e3, 600)  # Pa m
 pressure = pd / gap
 
 fig, (ax_g, ax_s) = plt.subplots(
-    1, 2, figsize=(10, 4), layout="constrained", sharey=True
+    2, 1, figsize=(6.5, 7), layout="constrained", sharex=True, sharey=True
 )
 for gas in sheaths.PASCHEN_GASES:
     ax_g.loglog(pd, sheaths.paschen_breakdown(pressure, gap, gas=gas), lw=2, label=gas)
 ax_g.set(
-    xlabel="$pd$ (Pa m)",
     ylabel=r"breakdown voltage $V_b$ (V)",
     title=r"Gases, $\gamma = 0.01$",
 )
@@ -36,7 +35,11 @@ for gamma in (0.001, 0.01, 0.1):
         lw=2,
         label=rf"$\gamma$ = {gamma}",
     )
-ax_s.set(xlabel="$pd$ (Pa m)", title="Air, secondary emission")
+ax_s.set(
+    xlabel="$pd$ (Pa m)",
+    ylabel=r"breakdown voltage $V_b$ (V)",
+    title="Air, secondary emission",
+)
 ax_s.legend(frameon=False)
 
 v_air = sheaths.paschen_breakdown(pressure, gap, gas="air")
