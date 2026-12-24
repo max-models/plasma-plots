@@ -322,7 +322,7 @@ def test_python_m_runs_the_command():
 def test_the_installed_command_runs(nc, tmp_path):
     # the console script of pyproject.toml, as `pip install` puts it on the PATH
     command = shutil.which("plasma-plots")
-    assert command, "plasma-plots is not on the PATH: pip install -e ."
+    assert command, "plasma-plots is not on the PATH: uv pip install -e ."
     out = tmp_path / "phi.png"
     subprocess.run(
         [command, "plot", str(nc), "phi", "slice", "t=-1", "eta3=0", "-o", str(out)],
@@ -634,7 +634,7 @@ def test_missing_netcdf_backend_suggests_extra(tmp_path, monkeypatch):
         )
 
     monkeypatch.setattr(xr, "open_dataset", missing_backend)
-    with pytest.raises(CLIError, match=r'pip install "plasma-plots\[netcdf\]"'):
+    with pytest.raises(CLIError, match=r'uv pip install "plasma-plots\[netcdf\]"'):
         cli.open_source(path)
 
 

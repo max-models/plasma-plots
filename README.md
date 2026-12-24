@@ -19,9 +19,9 @@ The base install plots in-memory xarray data. Install extras for file formats
 and optional renderers:
 
 ```bash
-pip install plasma-plots
-pip install "plasma-plots[netcdf]"
-pip install "plasma-plots[netcdf,plotly]"
+uv add plasma-plots                               # in a project
+uv pip install plasma-plots                       # in an existing environment
+uv pip install "plasma-plots[netcdf,plotly]"      # with extras
 ```
 
 | Extra | Enables | Dependencies |
@@ -41,7 +41,7 @@ described below. GVEC and Zarr are separate installations. Install
 system `ffmpeg`; Matplotlib windows require a working GUI/display, and static
 Plotly exports through Kaleido require a compatible Chrome installation.
 
-For development, install with `pip install -e ".[dev]"`.
+For development, run `uv sync --extra dev` in a clone.
 
 ## Docker
 
@@ -59,7 +59,7 @@ See the [Dockerfile](Dockerfile) for build and usage notes.
 Struphy integration requires **Struphy 3.4.0 or newer** from PyPI:
 
 ```bash
-pip install "struphy>=3.4.0"
+uv pip install "struphy>=3.4.0"
 ```
 
 Struphy is optional when working with ordinary xarray data.
@@ -100,15 +100,15 @@ Direct plotting functions are available from
 
 The accessor provides time-series, lineout, slice, panel, vector, comparison,
 animation, and marker-trajectory plots. For three-dimensional scalar fields,
-install the optional PyVista dependency (`pip install plasma-plots[pyvista]`) and
+install the optional PyVista dependency (`uv pip install "plasma-plots[pyvista]"`) and
 use `field.plasma.plot.volume(t=-1)`, then call `show()` on the returned plotter.
 
 Every Matplotlib plot can also be an interactive Plotly figure, with hover values, zoom and,
-for animations, a slider: `pip install plasma-plots[plotly]` and pass `backend="plotly"`
+for animations, a slider: `uv pip install "plasma-plots[plotly]"` and pass `backend="plotly"`
 (`field.plasma.plot.slice(t=-1, backend="plotly")`), or call
 `plasma_plots.set_backend("plotly")` once.
 
 For a paper, every still plot can also be TikZ/pgfplots code with LaTeX text, converted by
-[maxplotlib](https://github.com/max-models/maxplotlib): `pip install plasma-plots[tikz]` and
+[maxplotlib](https://github.com/max-models/maxplotlib): `uv pip install "plasma-plots[tikz]"` and
 pass `backend="tikz"`, then `result.save("phi.tikz")` (or `.tex`, `.pdf`); see the
 [LaTeX figures guide](https://max-models.github.io/plasma-plots/guides/latex/).

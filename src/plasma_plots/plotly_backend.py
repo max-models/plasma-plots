@@ -17,12 +17,12 @@ they show, because there is only one drawing code path.
 
 Plots return a :class:`~plasma_plots.plotting.PlotResult` with either backend (``fit_results``
 and ``data`` included); animations and viewers return one too, whose figure has a slider. Plotly
-is optional: ``pip install "plasma-plots[plotly]"``.
+is optional: ``uv pip install "plasma-plots[plotly]"``.
 
 For a web page, ``result.save("phi.plotly.json")`` writes a web figure (:func:`web_figure`):
 Plotly JSON without plotly.js and without a look of its own, which the ``PlotlyFigure``
 component of the max-models docs theme embeds in the site's colours, animations included
-(``pip install "plasma-plots[web]"``).
+(``uv pip install "plasma-plots[web]"``).
 
 The conversion itself is also available for any Matplotlib figure drawn with the plotting
 functions: :func:`to_plotly`, :func:`animation_to_plotly` and
@@ -215,7 +215,7 @@ def _plotly():
         import plotly.graph_objects as go
     except ImportError as error:  # pragma: no cover - depends on the environment
         raise ImportError(
-            'backend="plotly" needs plotly: pip install "plasma-plots[plotly]" (or pip install plotly)'
+            'backend="plotly" needs plotly: uv pip install "plasma-plots[plotly]" (or uv pip install plotly)'
         ) from error
     return go
 
@@ -331,7 +331,7 @@ def web_figure(figure, **hints) -> dict:
     except ImportError as error:
         raise ImportError(
             "web figures need maxplotlib (with maxplotlib.web): "
-            'pip install "plasma-plots[web]"'
+            'uv pip install "plasma-plots[web]"'
         ) from error
     hints.setdefault("white_plot", False)
     return convert(_page_font(figure), **hints)
@@ -373,7 +373,7 @@ def save_posters(figure, stem, *, width: int = 800) -> list[str]:
     except ImportError as error:
         raise ImportError(
             "posters need maxplotlib (with maxplotlib.web.write_posters): "
-            'pip install "plasma-plots[web]"'
+            'uv pip install "plasma-plots[web]"'
         ) from error
     # like the web figure: the theme draws a converted figure's black and white in its colours,
     # and a figure wider than a page gets the smaller text

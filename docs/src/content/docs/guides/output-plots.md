@@ -64,7 +64,7 @@ out.plot.equilibrium_3d(scalars="p0", cmap="viridis")
 
 - **`equilibrium_3d(scalars="p0", cmap="viridis")`** — interactive 3-D
   equilibrium view via PyVista. Requires
-  `pip install "plasma-plots[pyvista]"`.
+  `uv pip install "plasma-plots[pyvista]"`.
 
   ![A 3-D equilibrium view shaded by a scalar field](../../../assets/figures/equilibrium_3d.png)
 

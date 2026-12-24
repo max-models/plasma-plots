@@ -10,7 +10,7 @@ CoilStellaration's DESC stage; about a minute and a half on four cores). Both go
 same functions as a coilset from the dataset: written out in the dataset's layout, read back
 with ``plasma_plots.from_coilset``; the boundary goes through ``boundary_from_desc`` and
 ``plasma_plots.from_boundary``. The field error on the plasma (the benchmark's first metric)
-comes from DESC's Biot-Savart field of the coils. It needs ``pip install desc-opt`` and PyVista
+comes from DESC's Biot-Savart field of the coils. It needs ``uv pip install desc-opt`` and PyVista
 (see .github/workflows/docs.yml). The cross-sections also draw ConStellaration's example
 boundary, and the last section a real CoilStellaration coilset with its boundary, all kept in
 scripts/data (see the .md files there; scripts/fetch_coilstellaration_sample.py fetched the

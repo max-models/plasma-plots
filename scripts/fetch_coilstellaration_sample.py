@@ -7,7 +7,7 @@ plasma boundary (``coilstellaration_boundary.json``) and the dataset's own metri
 coilset (``coilstellaration_sample.json``) to scripts/data, so that the docs build needs no
 download. Both datasets are MIT-licensed (see scripts/data/coilstellaration_sample.md).
 
-It needs ``pip install pandas pyarrow huggingface_hub`` and reads about 0.7 GB: the boundary
+It needs ``uv pip install pandas pyarrow huggingface_hub`` and reads about 0.7 GB: the boundary
 column of ConStellaration's data files has no index by ID.
 
 Run from the repo root: python scripts/fetch_coilstellaration_sample.py

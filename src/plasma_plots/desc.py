@@ -23,7 +23,7 @@ flux coordinates, ``eq.compute(names, grid)``, and returns flat arrays over the 
 
 Integrals over the grid cover the sampled toroidal range, one field period by default, as for
 GVEC: multiply by nfp for the device. DESC's Jacobian is ``"sqrt(g)"``. Unlike GVEC's, the
-evaluation needs DESC itself (``pip install desc-opt``); the Dataset it returns does not
+evaluation needs DESC itself (``uv pip install desc-opt``); the Dataset it returns does not
 (``to_netcdf`` saves it).
 
 Examples

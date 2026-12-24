@@ -3,9 +3,9 @@ r"""Read openPMD files into Datasets in plasma-plots' conventions.
 `openPMD <https://www.openpmd.org>`_ is the file standard of WarpX, ImpactX, PIConGPU and other
 particle-in-cell and tracking codes: particle species and meshes per iteration, every record
 with its SI conversion (``unitSI``) and dimension (``unitDimension``). This module reads the HDF5
-form with h5py (``pip install "plasma-plots[openpmd]"``), with no dependency on the code that
+form with h5py (``uv pip install "plasma-plots[openpmd]"``), with no dependency on the code that
 wrote it. ADIOS2 files (``.bp``, ``.bp4``, ``.bp5``, WarpX's and ImpactX's default) are read
-too when openPMD-api is installed (``pip install openpmd-api``): they are converted to HDF5 in a
+too when openPMD-api is installed (``uv pip install openpmd-api``): they are converted to HDF5 in a
 temporary folder with its ``openpmd-pipe`` first.
 
 :func:`from_openpmd` returns the particles as a marker Dataset, the layout that
@@ -140,7 +140,7 @@ def _h5py():
         import h5py
     except ImportError as error:  # pragma: no cover - h5py is in the dev extra
         raise ImportError(
-            'reading openPMD files needs h5py: pip install "plasma-plots[openpmd]"'
+            'reading openPMD files needs h5py: uv pip install "plasma-plots[openpmd]"'
         ) from error
     return h5py
 
@@ -153,7 +153,7 @@ def _adios2_to_hdf5(text: str, folder: Path) -> Path:
     """Convert an ADIOS2 series to one group-based HDF5 file in ``folder`` with openpmd-pipe."""
     if importlib.util.find_spec("openpmd_api") is None:
         raise ValueError(
-            f"{text} is an ADIOS2 file; reading it needs openPMD-api (pip install openpmd-api), "
+            f"{text} is an ADIOS2 file; reading it needs openPMD-api (uv pip install openpmd-api), "
             f"or convert it to HDF5 first: openpmd-pipe --infile {text} --outfile "
             f"{Path(text).stem.replace('%', '')}.h5"
         )

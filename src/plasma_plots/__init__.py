@@ -63,7 +63,7 @@ What is where
 * 2-D fields: ``plot.slice``, ``plot.panels``, ``plot.animation``, ``plot.viewer``,
   ``plot.frames``, with ``levels=`` (contour lines), ``overlays=`` (a second field's contours,
   boundary, lines, points), ``symmetric=``, ``robust=``; ``plot.vector`` for vector fields.
-* 3-D views (``pip install "plasma-plots[pyvista]"``): ``plot.isosurface``, ``plot.slices_3d``,
+* 3-D views (``uv pip install "plasma-plots[pyvista]"``): ``plot.isosurface``, ``plot.slices_3d``,
   ``plot.glyphs``, ``plot.streamlines``, ``plot.movie``; ``data.to_vtk`` for ParaView.
 * Spectra: ``analysis.time_fft``, ``analysis.spectral_peaks``, ``analysis.filter_time``,
   ``analysis.mode_spectrum``, ``analysis.matrix_pencil``, ``analysis.cross_spectrum``;
@@ -149,13 +149,13 @@ Plots return a ``PlotResult`` (``.fig``, ``.ax``, ``.save(path)``, ``.show()``);
 ``matplotlib.animation.FuncAnimation`` (keep a reference; ``.save("a.gif", writer="pillow")``); 3-D
 views a ``pyvista.Plotter`` (``.show()``, ``.screenshot(path)``; ``pyvista.OFF_SCREEN = True`` in
 scripts), which ``plasma_plots.scene(plotter)`` shows as an interactive scene that docs sites built
-from notebooks keep (``pip install "plasma-plots[scene]"``). Analysis methods return labeled xarray objects, which have ``.plasma`` in turn.
+from notebooks keep (``uv pip install "plasma-plots[scene]"``). Analysis methods return labeled xarray objects, which have ``.plasma`` in turn.
 
-Every Matplotlib plot also draws as an interactive Plotly figure (``pip install
+Every Matplotlib plot also draws as an interactive Plotly figure (``uv pip install
 "plasma-plots[plotly]"``): ``phi.plasma.plot.slice(t=-1, eta3=0, backend="plotly")``, or
 ``plasma_plots.set_backend("plotly")`` for all of them. The result is a ``PlotResult`` too
 (``.save("phi.html")``); animations and viewers get a slider. See
-:mod:`plasma_plots.plotly_backend`. For a paper, ``backend="tikz"`` (``pip install
+:mod:`plasma_plots.plotly_backend`. For a paper, ``backend="tikz"`` (``uv pip install
 "plasma-plots[tikz]"``) converts the plot into TikZ/pgfplots code with LaTeX text
 (``.save("phi.tex")``, ``.tikz``, ``.pdf``); see :mod:`plasma_plots.tikz_backend`.
 

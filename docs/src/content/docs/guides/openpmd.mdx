@@ -26,9 +26,9 @@ fields = plasma_plots.openpmd_meshes(
 fields.rho.plasma.plot.slice(x="z")
 ```
 
-The reader needs only h5py (`pip install "plasma-plots[openpmd]"`), not the code that wrote the
+The reader needs only h5py (`uv pip install "plasma-plots[openpmd]"`), not the code that wrote the
 file. It reads the HDF5 form, and ADIOS2 series (`.bp`, `.bp4`, `.bp5`, the default of WarpX and
-ImpactX) when openPMD-api is installed (`pip install openpmd-api`): it converts them to HDF5 in a
+ImpactX) when openPMD-api is installed (`uv pip install openpmd-api`): it converts them to HDF5 in a
 temporary folder with openPMD-api's `openpmd-pipe` first, so a large series takes a while and
 the disk space of its HDF5 copy.
 

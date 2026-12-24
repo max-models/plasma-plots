@@ -1,10 +1,10 @@
 .PHONY: install test lint figures gallery docs-install docs-build docs-dev clean
 
 install:
-	pip install -e ".[dev]"
+	uv sync --extra dev
 
 test:
-	pytest
+	uv run pytest
 
 lint:
 	uvx pre-commit run --all-files
@@ -12,8 +12,8 @@ lint:
 # Renders docs/src/assets/figures/*.png (synthetic data, fast),
 # docs/src/assets/figures/real_*.png (a real struphy simulation, needs the
 # full compiled struphy runtime), gvec_*.png (real GVEC equilibria, needs
-# pip install gvec) and desc_*.png (DESC's example equilibria, needs
-# pip install desc-opt), coils_*.png (DESC's W7-X with coils in CoilStellaration's
+# uv pip install gvec) and desc_*.png (DESC's example equilibria, needs
+# uv pip install desc-opt), coils_*.png (DESC's W7-X with coils in CoilStellaration's
 # layout, needs desc-opt) -- see CONTRIBUTING.md. Not checked into git -- run this
 # before building the docs site.
 figures:

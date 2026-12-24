@@ -11,8 +11,8 @@ should leave figures behind. It opens:
 - any **file xarray can read**: netCDF, zarr, ... (GVEC evaluations are
   converted by themselves, as in [GVEC equilibria](/plasma-plots/guides/gvec/)).
 
-`pip install plasma-plots` installs the command. For netCDF input, use
-`pip install "plasma-plots[netcdf]"`; see [installation options](/plasma-plots/guides/getting-started/#installation). `python -m plasma_plots` runs
+`uv pip install plasma-plots` installs the command. For netCDF input, use
+`uv pip install "plasma-plots[netcdf]"`; see [installation options](/plasma-plots/guides/getting-started/#installation). `python -m plasma_plots` runs
 the same thing.
 
 ```bash
@@ -153,7 +153,7 @@ Values are read as Python values, with the selection rules of every plot (see
 The extension of `-o` picks the format: `.png`, `.pdf`, `.svg` (Matplotlib),
 or `.html` / `.json`. These last two draw with `backend="plotly"`, as in
 [Interactive plots](/plasma-plots/guides/plotly/), and need
-`pip install "plasma-plots[plotly]"`. A Plotly figure saved as `.png` needs
+`uv pip install "plasma-plots[plotly]"`. A Plotly figure saved as `.png` needs
 kaleido, and asks for it with `backend=plotly`. `--dpi` sets the resolution of
 images.
 

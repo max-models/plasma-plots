@@ -10,9 +10,9 @@ The base install plots in-memory xarray data. Install extras for file formats
 and optional renderers:
 
 ```bash
-pip install plasma-plots
-pip install "plasma-plots[netcdf]"
-pip install "plasma-plots[netcdf,plotly]"
+uv add plasma-plots                               # in a project
+uv pip install plasma-plots                       # in an existing environment
+uv pip install "plasma-plots[netcdf,plotly]"      # with extras
 ```
 
 | Extra | Enables | Dependencies |
@@ -37,7 +37,7 @@ Plotly exports through Kaleido require a compatible Chrome installation.
 Struphy integration requires **Struphy 3.4.0 or newer** from PyPI:
 
 ```bash
-pip install "struphy>=3.4.0"
+uv pip install "struphy>=3.4.0"
 ```
 
 Struphy is optional when working with ordinary xarray data.
