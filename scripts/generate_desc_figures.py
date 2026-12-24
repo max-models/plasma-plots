@@ -105,28 +105,36 @@ save(
         sweep="zeta",
         coords="physical",
         plane="RZ",
-        nrows=1,
-        ncols=3,
+        nrows=3,
+        ncols=1,
         overlays=lines,
     ),
     "desc_w7x_planes.png",
 )
 
-gallery = ["precise_QA", "precise_QH", "NCSX", "HELIOTRON", "ESTELL", "DSHAPE"]
-with plasma_plots.figure(2, 3, figsize=(12, 8)) as fig:
-    for ax, name in zip(fig, gallery):
-        plane = plasma_plots.from_desc(
-            example(name), ["|B|", "theta_PEST"], rho=9, theta=64, zeta=[0.0]
-        )
-        plane["|B|"].plasma.plot.slice(
-            coords="physical",
-            plane="RZ",
-            zeta=0.0,
-            title=name,
-            overlays={"coordinate_lines": {"rho": 4, "theta_P": 8}},
-            ax=ax,
-        )
-save(fig, "desc_gallery.png")
+galleries = {
+    "quasisymmetric": ["precise_QA", "precise_QH", "NCSX"],
+    "others": ["HELIOTRON", "ESTELL", "DSHAPE"],
+}
+for gallery, names in galleries.items():
+    with plasma_plots.figure(3, 1) as fig:
+        for ax, name in zip(fig, names):
+            plane = plasma_plots.from_desc(
+                example(name),
+                ["|B|", "theta_PEST"],
+                rho=9,
+                theta=64,
+                zeta=[0.0],
+            )
+            plane["|B|"].plasma.plot.slice(
+                coords="physical",
+                plane="RZ",
+                zeta=0.0,
+                title=name,
+                overlays={"coordinate_lines": {"rho": 4, "theta_P": 8}},
+                ax=ax,
+            )
+    save(fig, f"desc_gallery_{gallery}.png")
 
 # =============================================================================
 # On a flux surface: quasi-axisymmetry and quasi-helical symmetry, in PEST
@@ -139,13 +147,13 @@ surfaces = {
     )
     for name, eq in (("precise_QA", qa), ("precise_QH", qh))
 }
-with plasma_plots.figure(1, 2, figsize=(12, 4.5)) as fig:
+with plasma_plots.figure(2, 1) as fig:
     for ax, (name, surface) in zip(fig, surfaces.items()):
         surface["|B|"].plasma.plot.slice(
             x="zeta", y="theta_P", rho=1.0, levels=12, title=name, ax=ax
         )
 save(fig, "desc_surfaces.png")
-with plasma_plots.figure(1, 2, figsize=(12, 4.5)) as fig:
+with plasma_plots.figure(2, 1) as fig:
     for ax, (name, surface) in zip(fig, surfaces.items()):
         surface["|B|"].plasma.plot.mode_map(
             rho=1.0, m_range=(-4, 4), n_range=(-16, 16), ax=ax
@@ -156,7 +164,7 @@ save(fig, "desc_mode_maps.png")
 # Profiles: W7-X's rotational transform, pressure, Mercier criterion and <|B|>;
 # a tokamak's q
 # =============================================================================
-with plasma_plots.figure(2, 2) as fig:
+with plasma_plots.figure(4, 1) as fig:
     ev.iota.plasma.plot.lineout(rationals=4, ax=fig[0])
     ev.p.plasma.plot.lineout(ax=fig[1])
     # singular on the axis
@@ -172,7 +180,7 @@ tok = plasma_plots.from_desc(
 )
 q = (1 / tok.iota).rename("q")
 q.attrs = {"label": "$q$", "nfp": 1}
-with plasma_plots.figure(1, 2) as fig:
+with plasma_plots.figure(2, 1) as fig:
     tok["|B|"].plasma.plot.slice(
         coords="physical",
         plane="RZ",

@@ -171,8 +171,8 @@ save(
         sweep="zeta",
         coords="physical",
         plane="RZ",
-        nrows=1,
-        ncols=3,
+        nrows=3,
+        ncols=1,
         overlays=lines,
     ),
     "gvec_poloidal_planes.png",
@@ -195,7 +195,7 @@ tok = plasma_plots.from_gvec(
 )
 q = (1 / tok.iota).rename("q")
 q.attrs = {"label": "$q$", "nfp": 1}
-with plasma_plots.figure(1, 2) as fig:
+with plasma_plots.figure(2, 1) as fig:
     tok.mod_B.plasma.plot.slice(
         coords="physical",
         plane="RZ",
@@ -210,7 +210,7 @@ save(fig, "gvec_tokamak.png")
 # On a flux surface: GVEC's own angles and Boozer's, and the logical angles
 # over the Boozer grid
 # =============================================================================
-with plasma_plots.figure(1, 2) as fig:
+with plasma_plots.figure(2, 1) as fig:
     ev.mod_B.plasma.plot.slice(
         x="zeta", y="theta", rho=0.5, levels=12, ax=fig[0]
     )
@@ -247,7 +247,7 @@ save(
 # Profiles: the rotational transform with its rational surfaces, the pressure,
 # <|B|>, |B| on axis
 # =============================================================================
-with plasma_plots.figure(2, 2) as fig:
+with plasma_plots.figure(4, 1) as fig:
     ev.iota.plasma.plot.lineout(rationals=4, ax=fig[0])
     ev.p.plasma.plot.lineout(ax=fig[1])
     ev.plasma.analysis.surface_average("mod_B").plasma.plot.lineout(ax=fig[2])
@@ -371,8 +371,8 @@ if not os.environ.get("PLASMA_PLOTS_SKIP_W7X"):
             sweep="zeta",
             coords="physical",
             plane="RZ",
-            nrows=1,
-            ncols=3,
+            nrows=3,
+            ncols=1,
             overlays={"coordinate_lines": {"rho": 4, "theta_P": 12}},
         ),
         "gvec_w7x_planes.png",
