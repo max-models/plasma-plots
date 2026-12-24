@@ -23,7 +23,7 @@ the file. ``.pdf`` and ``.png`` compile the figure with ``pdflatex``. Text is co
 Matplotlib's: mathtext (``$\\omega/\\omega_{ci}$``) is LaTeX math, and plain text is escaped.
 
 Animations and interactive viewers have no TikZ version. maxplotlib is optional:
-``pip install "plasma-plots[tikz]"``.
+``uv pip install "plasma-plots[tikz]"``.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ def _maxplotlib():
         from maxplotlib.backends.tikzfigure import figure_to_tikz
     except ImportError as error:  # pragma: no cover - depends on the environment
         raise ImportError(
-            'backend="tikz" needs maxplotlib: pip install "plasma-plots[tikz]" (or pip install maxplotlibx)'
+            'backend="tikz" needs maxplotlib: uv pip install "plasma-plots[tikz]" (or uv pip install maxplotlibx)'
         ) from error
     return figure_to_tikz
 

@@ -6,9 +6,9 @@
 Fortran/C compiler, MPI and netCDF system libraries:
 
 ```bash
-pip install -e ".[dev,profiling]"
-pytest
-ruff check src tests scripts
+uv sync --extra dev --extra profiling
+uv run pytest
+uv run ruff check src tests scripts
 ```
 
 The test suite exercises `plasma_plots` against real `struphy` output
@@ -17,10 +17,9 @@ built from small fixtures that don't need compiled kernels, so `struphy compile`
 isn't required just to run `pytest`.
 
 On `devel`, plasma-plots is developed against the `devel` branches of the other max-models
-packages (maxplotlib, scope-profiler, tikzfigure): `uv` picks them up from `[tool.uv.sources]`,
-and with pip run `pip uninstall -y -r requirements-devel.txt && pip install -r requirements-devel.txt`
-after the install above. CI does the same for pull requests to `devel`; pull requests to `main`
-and the PyPI release use PyPI versions only.
+packages (maxplotlib, scope-profiler, tikzfigure): `uv sync` picks up the first two from
+`[tool.uv.sources]`. CI installs all of `requirements-devel.txt` for pull requests to
+`devel`; pull requests to `main` and the PyPI release use PyPI versions only.
 
 ## Docs
 
@@ -48,13 +47,13 @@ it (struphy's own dependency).
 The [GVEC equilibria](https://max-models.github.io/plasma-plots/guides/gvec/) guide is the
 other: its `gvec_*` figures, interactive 3-D scenes and `docs/src/assets/gvec/numbers.txt` come
 from real GVEC equilibria (`scripts/generate_gvec_figures.py`: GVEC's tutorial stellarator and
-tokamak, and W7-X), so it needs `pip install gvec`, which builds GVEC's Fortran core (gfortran, a
+tokamak, and W7-X), so it needs `uv pip install gvec`, which builds GVEC's Fortran core (gfortran, a
 LAPACK and CMake). W7-X takes about a minute; `PLASMA_PLOTS_SKIP_W7X=1` leaves it out, but then
 the page misses its figures.
 
 The [DESC equilibria](https://max-models.github.io/plasma-plots/guides/desc/) guide evaluates the
 example equilibria that DESC ships (`scripts/generate_desc_figures.py`: W7-X, the precise QA and QH
-stellarators, NCSX, HELIOTRON, ESTELL and the tokamak DSHAPE), so it needs `pip install desc-opt`
+stellarators, NCSX, HELIOTRON, ESTELL and the tokamak DSHAPE), so it needs `uv pip install desc-opt`
 (pure Python, on JAX; the `desc` extra). It takes about two minutes. `tests/test_desc.py` needs it
 too, and is skipped without it.
 
@@ -67,13 +66,13 @@ Figures aren't checked into git, so generate them before building or
 running the site locally:
 
 ```bash
-struphy compile -y   # only needed for generate_real_example_figures.py
-pip install gvec     # only needed for generate_gvec_figures.py
-pip install desc-opt # only needed for generate_desc_figures.py (and tests/test_desc.py)
-pip install -e ".[pyvista,profiling]" plotly   # see below for why these extras
-make figures       # runs the scripts, renders docs/src/assets/figures/ and docs/public/plotly/
-make docs-dev       # figures + npm run dev
-make docs-build     # figures + npm run build
+struphy compile -y                                # only needed for generate_real_example_figures.py
+uv pip install gvec                               # only needed for generate_gvec_figures.py
+uv pip install desc-opt                           # only needed for generate_desc_figures.py (and tests/test_desc.py)
+uv pip install -e ".[pyvista,profiling]" plotly   # see below for why these extras
+make figures                                      # runs the scripts, renders docs/src/assets/figures/ and docs/public/plotly/
+make docs-dev                                     # figures + npm run dev
+make docs-build                                   # figures + npm run build
 ```
 
 `generate_real_example_figures.py` takes under a minute.

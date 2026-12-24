@@ -17,7 +17,7 @@ needs_trame = pytest.mark.skipif(
         importlib.util.find_spec(name) is None
         for name in ("trame_pyvista", "nest_asyncio2")
     ),
-    reason='needs the scene extra: pip install "plasma-plots[scene]"',
+    reason='needs the scene extra: uv pip install "plasma-plots[scene]"',
 )
 
 

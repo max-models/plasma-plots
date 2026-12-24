@@ -4,7 +4,7 @@ It writes a small openPMD series by hand with h5py, as a PIC or tracking code wo
 beamlet and its co-extracted electrons leaving an extraction gap, three iterations of a
 focusing drift, and the charge density on a mesh. It then reads the series back with
 ``plasma_plots.from_openpmd`` and ``plasma_plots.openpmd_meshes`` and plots it. Only h5py is
-needed (``pip install "plasma-plots[openpmd]"``); a file written by WarpX, ImpactX or
+needed (``uv pip install "plasma-plots[openpmd]"``); a file written by WarpX, ImpactX or
 openPMD-api reads the same way.
 
 Run from the repo root: python scripts/generate_openpmd_figures.py (or: make figures).

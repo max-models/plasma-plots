@@ -5,7 +5,7 @@ Like ``generate_real_example_figures.py`` for Struphy, this runs the actual
 code: GVEC's own tutorial equilibria (a three-period stellarator and a tokamak,
 from GVEC's docs), and W7-X from GVEC's examples, evaluated with
 ``state.evaluate`` / ``state.evaluate_sfl`` and plotted with plasma-plots. It
-needs ``pip install gvec``, which builds GVEC's Fortran core (gfortran, a
+needs ``uv pip install gvec``, which builds GVEC's Fortran core (gfortran, a
 LAPACK); the interactive 3-D scenes need PyVista and trame-pyvista, the Plotly
 charts plotly (see .github/workflows/docs.yml).
 

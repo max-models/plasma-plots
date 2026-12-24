@@ -331,7 +331,7 @@ def test_linear_mhd_two_alfven_modes(tmp_path):
 
 def test_the_command_line_on_real_runs(torus_run, orbit_run, tmp_path):
     command = shutil.which("plasma-plots")
-    assert command, "plasma-plots is not on the PATH: pip install -e ."
+    assert command, "plasma-plots is not on the PATH: uv pip install -e ."
 
     def run(*args):
         return subprocess.run(

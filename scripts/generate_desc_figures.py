@@ -5,7 +5,7 @@ Like ``generate_gvec_figures.py`` for GVEC, this uses the actual code: the
 example equilibria that DESC ships (W7-X, the precise quasi-axisymmetric and
 quasi-helical stellarators, NCSX, HELIOTRON, ESTELL and the tokamak DSHAPE),
 evaluated with ``plasma_plots.from_desc`` and plotted with plasma-plots. It
-needs ``pip install desc-opt`` (pure Python, on JAX); the interactive 3-D
+needs ``uv pip install desc-opt`` (pure Python, on JAX); the interactive 3-D
 scenes need PyVista and trame-pyvista, the Plotly charts plotly (see
 .github/workflows/docs.yml).
 

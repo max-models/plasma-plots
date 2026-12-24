@@ -359,7 +359,7 @@ class OutputPlots:
     def profile(self) -> "ProfilePlots":
         """Plots of this run's timing regions, e.g. ``out.plot.profile.gantt()``.
 
-        Needs the optional ``scope-profiler`` extra (``pip install "plasma-plots[profiling]"``)
+        Needs the optional ``scope-profiler`` extra (``uv pip install "plasma-plots[profiling]"``)
         and a run recorded with ``sim.run(profiling_activated=True)``.
 
         Returns

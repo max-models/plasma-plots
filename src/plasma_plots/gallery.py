@@ -1,7 +1,7 @@
 """Output helpers of the struphy-hub example gallery: figure files, profiling exports and metadata.
 
 The example scripts on https://struphy-hub.github.io/examples/ use these helpers to write
-their results, so that a copied example runs on its own with ``pip install
+their results, so that a copied example runs on its own with ``uv pip install
 "plasma-plots[gallery]"``. Every helper writes to the current directory and names its files
 after the example's stem: ``<stem>.png``, ``<stem>.plotly.json`` and ``<stem>.html`` for each
 figure, ``<stem>.metadata.json`` for the measured values, and ``<stem>-profile.h5`` with its

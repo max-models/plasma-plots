@@ -1,7 +1,7 @@
 # The devel branches of the max-models packages in plasma-plots' dependency tree. CI installs
 # them over plasma-plots' dependencies on every run that does not target main (after the
 # project, because struphy caps scope-profiler); main and the release use PyPI only.
-#   pip install -r requirements-devel.txt
+#   uv pip install -r requirements-devel.txt
 # simgeometry is not here: its devel branch needs a newer cunumpy than struphy allows; the
 # geometry job of the tests installs it with mpiarray, without struphy.
 maxplotlibx @ git+https://github.com/max-models/maxplotlib@devel

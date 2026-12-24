@@ -44,7 +44,7 @@ def _pv():
         import pyvista
     except ImportError as error:  # pragma: no cover
         raise ImportError(
-            'PyVista plots need the optional extra: pip install "plasma-plots[pyvista]"'
+            'PyVista plots need the optional extra: uv pip install "plasma-plots[pyvista]"'
         ) from error
     return pyvista
 
@@ -2222,7 +2222,7 @@ def save_movie(
     return str(path)
 
 
-SCENE_EXTRA = 'pip install "plasma-plots[scene]"'
+SCENE_EXTRA = 'uv pip install "plasma-plots[scene]"'
 
 
 def _mesh_actors(plotter):
@@ -2728,7 +2728,7 @@ def scene(
 
     The screenshot needs an off-screen plotter: plotters created in a notebook are, and in a
     script set ``pyvista.OFF_SCREEN = True`` (or pass ``off_screen=True``) before creating
-    one. The export needs trame-pyvista: ``pip install "plasma-plots[scene]"``.
+    one. The export needs trame-pyvista: ``uv pip install "plasma-plots[scene]"``.
 
     With ``backend="plotly"`` the scene displays as a Plotly 3-D figure instead
     (:func:`scene_to_plotly`): lighter, themed like the page and with values on hover, but

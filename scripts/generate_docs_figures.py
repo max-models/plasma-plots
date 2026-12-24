@@ -5,7 +5,7 @@ Builds small, purely synthetic labeled xarray data and renders it with plasma_pl
 so the docs show real output of the actual plotting/analysis code rather than mockups,
 without needing a struphy install at all. Most figures need only plasma_plots +
 numpy/xarray/matplotlib; a few (marked below) need the optional ``pyvista`` extra
-(``pip install -e ".[pyvista]"``) and a working off-screen rendering setup (see
+(``uv pip install -e ".[pyvista]"``) and a working off-screen rendering setup (see
 ``.github/workflows/docs.yml``).
 
 The exceptions are the "MHD slab waves" guide, whose figures (``real_*.png``,
@@ -562,7 +562,7 @@ save(
 
 # =============================================================================
 # A Plotly figure built by hand from .plasma.data (the Selecting data guide; needs
-# `pip install plotly`): figure JSON for the docs' <PlotlyFigure> component
+# `uv pip install plotly`): figure JSON for the docs' <PlotlyFigure> component
 # of the starlight theme, which loads plotly.js when the figure scrolls into view. The
 # backend="plotly" versions of the plots are written at the end of this script.
 # =============================================================================
@@ -2588,7 +2588,7 @@ plt.rcParams.update(_rc_before_profiling)
 
 
 # =============================================================================
-# backend="plotly": the same plots as interactive Plotly figures (needs `pip install plotly`),
+# backend="plotly": the same plots as interactive Plotly figures (needs `uv pip install plotly`),
 # as web figures (<name>.plotly.json) for the theme's <PlotlyFigure> component. The folds "The same plot with Plotly"
 # in the guides show these, with the same arguments as the Matplotlib figures above.
 # =============================================================================
@@ -2803,7 +2803,7 @@ plt.close("all")
 
 # =============================================================================
 # backend="tikz": the same plots as TikZ/pgfplots code, converted by maxplotlib (needs
-# `pip install maxplotlibx` and pdflatex); the "LaTeX figures" guide shows them compiled.
+# `uv pip install maxplotlibx` and pdflatex); the "LaTeX figures" guide shows them compiled.
 # maxplotlib sets Matplotlib's global rcParams (serif fonts, ticks inside), so they are restored
 # afterwards for the figures below.
 # =============================================================================
