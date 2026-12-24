@@ -4,7 +4,7 @@ The slowing down of a fast ion in a plasma: energy loss of a fast deuteron on th
 
 Above the critical energy $E_c$ the ion heats mainly the electrons; below it, the ions. The energy
 evolves as $dE/dt = -(2E/\\tau_s)[1 + (E_c/E)^{3/2}]$ with the Spitzer time $\\tau_s$, and the ion
-thermalises in a finite time. The left panel shows the loss rates against energy, the right the energy against time.
+thermalises in a finite time. The upper panel shows the loss rates against energy, the lower the energy against time.
 """
 
 import matplotlib.pyplot as plt
@@ -30,7 +30,7 @@ t_stop = collisions.slowing_down_time(
 t = np.linspace(0, t_stop, 200)
 e_t = collisions.beam_stopping_fast_ion(80e3, density, temperature, time=t, **kw)
 
-fig, (ax_l, ax_t) = plt.subplots(1, 2, figsize=(10, 4), layout="constrained")
+fig, (ax_l, ax_t) = plt.subplots(2, 1, figsize=(6.5, 7), layout="constrained")
 ax_l.loglog(energy / 1e3, loss["electrons"], lw=2, label="electrons")
 ax_l.loglog(energy / 1e3, loss["ions"], lw=2, label="ions")
 ax_l.loglog(energy / 1e3, loss["total"], "k--", lw=1.5, label="total")
