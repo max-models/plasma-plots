@@ -243,6 +243,55 @@ def test_the_fastest_mode_does_not_depend_on_the_grid():
     assert growth[-1] == pytest.approx(1.407e-4, rel=1e-3)
 
 
+@pytest.mark.parametrize("points", [128, 192, 256])
+def test_a_pair_that_grows_slowly_is_found_on_every_grid(points):
+    """γ of 0.2 to 0.5 % of ω, next to the undamped waves."""
+    first, second = slab_modes(
+        0.3, 0.002, cosine(0.5), cosine(0.7), LENGTH, points=points
+    )[:2]
+    growth = {128: 4.17e-7, 192: 1.04e-6, 256: 1.26e-6}[points]
+    assert first.omega == pytest.approx(-2.687e-4 + 1j * growth, rel=2e-3)
+    assert second.omega == pytest.approx(-np.conj(first.omega), rel=1e-6)
+
+
+@pytest.mark.parametrize(
+    "points, ion_temperature, k_parallel",
+    [(200, 0.03, 1e-4), (200, 0.01, 3e-4)],
+)
+def test_undamped_waves_are_not_counted_as_growing(
+    recwarn, points, ion_temperature, k_parallel
+):
+    """Many of them lie on the real axis, just below the path of the count."""
+    slope, length = 1 / 50, 10.0
+    modes = slab_modes(
+        KY,
+        k_parallel,
+        lambda x: np.exp(-slope * x),
+        ion_temperature,
+        length,
+        points=points,
+        boundary="zero",
+    )
+    assert not recwarn.list
+    problem = slab._Slab(
+        KY,
+        k_parallel,
+        lambda x: np.exp(-slope * x),
+        ion_temperature,
+        1.0,
+        length,
+        points,
+        False,
+        0.0,
+    )
+    floor = slab.FLOOR * problem.scale
+    assert max(mode.growth_rate for mode in modes) < floor
+    box = (-10 * problem.scale, 10 * problem.scale, floor, 10 * problem.scale)
+    path, change, _ = problem.contour(box, resolution=0.1)
+    assert abs(change.imag.sum()) < 1e-6
+    assert problem.count(box) == 0
+
+
 def test_a_slab_that_holds_the_profile_twice_has_every_mode_twice():
     once = [mode.omega for mode in reference(64)[:2]]
     # neither range of φ knows of the other but by a tail through the barrier

@@ -151,8 +151,9 @@ modes[0].potential  # the eigenfunction on modes[0].x
 The modes come sorted, the fastest-growing first. In a periodic slab the
 profiles fall on one side and rise on the other, so each mode has a partner
 that grows equally fast with the opposite frequency. The growing modes are
-counted by the argument principle and all of them are in the list (a warning
-says if not), and those damped modes that the local dispersion relation along x
+counted by the argument principle (those above 10⁻⁷ of the fastest frequency of the
+slab; a slower growth is not told from an undamped wave) and all of them are in the
+list (a warning says if not), and those damped modes that the local dispersion relation along x
 leads to. Give `guesses=` for one mode of interest. `ion_response` is the local kinetic response behind it,
 continued below the real axis for damped modes.
 

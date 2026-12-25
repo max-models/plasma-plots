@@ -50,6 +50,8 @@ from plasma_plots.theory.special import plasma_dispersion
 _SQRT2 = np.sqrt(2.0)
 #: The points of the first search for the modes of a finer slab.
 COARSE = 128
+# growth below this part of the largest frequency of the slab is not told from an undamped wave
+FLOOR = 1e-7
 
 
 def _positive(name, values):
@@ -389,12 +391,12 @@ class _Slab:
         """ln det A and its derivative around the rectangle ``box = (left, right, floor, top)``.
 
         Returns the points, the change of ln det A between them and its derivative at them, or
-        None if the path cannot be resolved. Points are added until neither the change nor the
-        derivative lets a turn hide between two of them (at a ``resolution`` of 1).
+        None if the path cannot be resolved. An interval is halved until its change, its derivatives
+        and the value at its middle agree on a smooth curve (closer for a lower ``resolution``).
         """
         left, right, floor, top = box
         # dense near the slow frequencies, where the modes and the Landau resonances are
-        slow = np.geomspace(1e-5 * self.scale, 10 * self.scale, 100)
+        slow = np.geomspace(FLOOR * self.scale, 10 * self.scale, 100)
         along = np.concatenate([-slow[::-1], [0.0], slow])
         along = [left, *along[(along > left) & (along < right)], right]
         up = [floor, *slow[(slow > floor) & (slow < top)], top]
@@ -407,24 +409,31 @@ class _Slab:
             ]
         )
         value, slope = self.determinant(path)
+        open_ = np.ones(path.size - 1, dtype=bool)  # intervals still to check
         for _ in range(rounds):
             change = np.diff(value)
             change = change.real + 1j * np.angle(np.exp(1j * change.imag))
             if not np.isfinite(change).all():
                 return None
-            steps = np.abs(np.diff(path))
-            wide = (
-                np.maximum(np.abs(slope[1:]), np.abs(slope[:-1])) * steps > resolution
-            )
-            wide |= np.abs(change) > 0.8 * resolution
-            if not wide.any():
+            if not open_.any():
                 return path, change, slope
-            at = np.flatnonzero(wide)
+            at = np.flatnonzero(open_)
+            step = path[at + 1] - path[at]
             middle = 0.5 * (path[at] + path[at + 1])
             more = self.determinant(middle)
+            # the slopes of modes on both sides of a point cancel, so the ends of an interval can
+            # look smooth with a turn between them: its middle must lie on the cubic too
+            cubic = 0.5 * change[at] + 0.125 * step * (slope[at] - slope[at + 1])
+            error = more[0] - value[at] - cubic
+            error = np.abs(error.real + 1j * np.angle(np.exp(1j * error.imag)))
+            slopes = np.maximum(np.abs(slope[at]), np.abs(slope[at + 1]))
+            wide = (slopes * np.abs(step) > resolution) | (error > 0.05 * resolution)
+            wide |= np.abs(change[at]) > 0.8 * resolution
+            open_[at] = wide
             path = np.insert(path, at + 1, middle)
             value = np.insert(value, at + 1, more[0])
             slope = np.insert(slope, at + 1, more[1])
+            open_ = np.insert(open_, at + 1, wide)
         return None
 
     def count(self, box):
@@ -537,7 +546,7 @@ class _Slab:
         growing modes cannot be counted).
         """
         # the undamped waves of cold ions lie on the real axis: count above it
-        floor = 1e-5 * self.scale
+        floor = FLOOR * self.scale
         # beyond this |ω| the response of the ions is below n/T_e: no mode
         reach = 10 * self.scale
         number = self.count((-reach, reach, floor, reach))
@@ -687,7 +696,7 @@ def slab_modes(
     sorted by growth, the fastest-growing first, and of an equally growing pair the one with the
     lower Re ω first. They are found from many starts, the roots of the local dispersion
     relation along x. The growing modes are then counted (the turns of det A(ω) around the
-    upper half plane, for growth rates above 10⁻⁵ of the largest k∥ √(T_i + T_e) plus
+    upper half plane, for growth rates above 10⁻⁷ of the largest k∥ √(T_i + T_e) plus
     diamagnetic frequencies) and the missing ones added, so that the list holds all of them,
     and the first is the fastest growing. Of the damped modes it holds those that a start has
     led to. For one mode of interest take the one nearest to a frequency out of the list, or
