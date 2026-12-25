@@ -157,6 +157,14 @@ list (a warning says if not), and those damped modes that the local dispersion r
 leads to. Give `guesses=` for one mode of interest. `ion_response` is the local kinetic response behind it,
 continued below the real axis for damped modes.
 
+These ions feel the potential at their guiding centre, which holds for
+k⊥ρᵢ ≪ 1. `slab_gyrokinetic.gyrokinetic_slab_modes` takes the same slab with
+the potential averaged over the Larmor circles (J₀ for every v⊥) and the
+polarization of the whole Maxwellian. In the case above the growth is then
+0.00702 instead of 0.00749 Ωᵢ and the frequency 1.9 times as large; at
+k_y ρᵢ = 0.8 a quarter of the growth is gone. Its modes are those that the
+starting frequencies lead to, without a count.
+
 ![Growth rate of the slab ITG mode against the wavenumber across the field, for three parallel wavenumbers](../../../assets/figures/theory_slab_itg.png)
 
 The ions have no gyro-average, so the theory holds for k_y ρ₀ ≪ 1; at larger k_y
@@ -469,6 +477,7 @@ analytic results to compare them with:
 | Any set of drifting Maxwellians | `kinetic.electrostatic_growth` |
 | Weibel instability | `kinetic.weibel` |
 | Slab ITG modes with drift-kinetic ions | `slab.slab_modes`, `ion_response` |
+| Slab ITG modes with gyrokinetic ions | `slab_gyrokinetic.gyrokinetic_slab_modes` |
 | Electron cyclotron drift instability (MHz spoke-related modes) | `kinetic.electron_cyclotron_drift` |
 | Maxwell light-wave dispersion, cavity resonances | `waves.light_wave`, `cavity_modes` |
 | Cold-plasma oscillation, wave packets, waves along a magnetic field | `waves.cold_plasma_waves`, `stix`, `group_velocity` |
