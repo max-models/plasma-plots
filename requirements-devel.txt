@@ -5,6 +5,7 @@
 # simgeometry is not here: its devel branch needs a newer cunumpy than struphy allows; the
 # geometry job of the tests installs it with mpiarray, without struphy.
 maxplotlibx @ git+https://github.com/max-models/maxplotlib@devel
+methodcard @ git+https://github.com/max-models/methodcard@devel
 scope-profiler @ git+https://github.com/max-models/scope-profiler@devel
 plasma-data @ git+https://github.com/max-models/plasma-data@devel
 tikzfigure @ git+https://github.com/max-models/tikzfigure@devel

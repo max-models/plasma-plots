@@ -1508,6 +1508,7 @@ from plasma_plots.theory import (
     kinetic,
     numerics,  # noqa: E402
     orbits,
+    slab,
     waves,
 )
 
@@ -1698,6 +1699,39 @@ ax.set(
 )
 ax.legend(fontsize="small")
 save_fig(fig, "theory_drift_waves.png")
+
+# Slab ITG: growth of the fastest mode against k_y, following it from one k_y to the next
+ky_itg = np.linspace(0.05, 1.2, 24)
+wave = 2 * np.pi / 20
+fig, ax = plt.subplots(figsize=(6.5, 3.8), layout="constrained")
+for k_parallel in (0.005, 0.01, 0.015):
+    growth, guesses = [], None
+    for ky in ky_itg:
+        modes = slab.slab_modes(
+            ky,
+            k_parallel,
+            density=lambda x: 1 + 0.1 * np.cos(wave * x),
+            ion_temperature=lambda x: 1 + 0.7 * np.cos(wave * x),
+            length=20.0,
+            points=64,
+            guesses=guesses,
+        )
+        growth.append(modes[0].growth_rate)
+        guesses = [mode.omega for mode in modes[:4]]
+    ax.plot(
+        ky_itg,
+        1e3 * np.array(growth),
+        label=rf"$k_\parallel\rho_0$ = {k_parallel:g}",
+    )
+ax.axhline(0, color="gray", lw=0.8)
+ax.set(
+    xlabel=r"$k_y\rho_0$",
+    ylabel=r"$10^3\,\gamma/\Omega_i$",
+    ylim=(-2, None),
+    title="Slab ITG mode, drift-kinetic ions and adiabatic electrons",
+)
+ax.legend(fontsize="small")
+save_fig(fig, "theory_slab_itg.png")
 
 # Orbits in a large-aspect-ratio tokamak: trapped fraction and bounce frequency
 fig, (ax_ft, ax_b) = plt.subplots(2, 1, figsize=(6.5, 7), layout="constrained")

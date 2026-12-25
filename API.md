@@ -709,6 +709,11 @@ Analytic results to compare with, plain numpy; complex ω for dispersion relatio
 - `weibel(k, anisotropy, parallel_thermal_speed)`: Compute the purely growing (or damped) root of the electron Weibel instability.
 - `electron_cyclotron_drift(k, drift_speed, cyclotron_frequency, temperature_ratio=50.0, mass_ratio=241073.992952645, harmonics=None, bernstein=2)`: Compute the electron cyclotron drift instability (ECDI) of magnetized electrons, unmagnetized ions.
 
+### plasma_plots.theory.slab
+
+- `ion_response(omega, ky, k_parallel, density_gradient=0.0, temperature_gradient=0.0, temperature=1.0, derivative=0)`: Compute the density response of drift-kinetic ions to a potential, at given gradients.
+- `slab_modes(ky, k_parallel, density, ion_temperature, length, electron_temperature=1.0, points=128, boundary='periodic', debye_length=0.0, guesses=None)`: Compute the modes of a slab with drift-kinetic ions and adiabatic electrons.
+
 ### plasma_plots.theory.waves
 
 - `light_wave(k, c=1.0)`: Compute the frequency ω = c|k| of a light wave in vacuum.

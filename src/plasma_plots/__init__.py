@@ -139,8 +139,8 @@ What is where
   ``result.to_json()``, ``result.to_html()`` and ``plasma_plots.hero.from_array`` for front
   pages.
 * Analytic theory to compare with (plain functions, not accessors): ``plasma_plots.theory.kinetic``
-  (Landau damping, beam instabilities, Weibel), ``.waves`` (MHD, Hall-MHD and cold-plasma waves,
-  drift waves, continua), ``.parameters`` (plasma parameters, Struphy's units), ``.orbits``,
+  (Landau damping, beam instabilities, Weibel), ``.slab`` (ion-temperature-gradient modes),
+  ``.waves`` (MHD, Hall-MHD and cold-plasma waves, drift waves, continua), ``.parameters`` (plasma parameters, Struphy's units), ``.orbits``,
   ``.exact`` (Riemann problem, dam break, diffusion, ...) and ``.numerics`` (time-integrator and
   discretization errors). Their functions go straight into ``branches=``, ``reference=`` and
   ``theory=``, e.g. ``phi.plasma.plot.dispersion(branches={"kinetic": kinetic.langmuir})``.
