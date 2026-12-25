@@ -10,9 +10,13 @@ At k_y ρ₀ = 0.8 the Larmor circles take a quarter off the growth of the drift
 
 >>> import numpy as np
 >>> from plasma_plots.theory.slab import slab_modes
->>> profiles = [lambda x, a=a: 1 + a * np.cos(2 * np.pi * x / 20) for a in (0.1, 0.7)]
+>>> profiles = [
+...     lambda x, a=a: 1 + a * np.cos(2 * np.pi * x / 20) for a in (0.1, 0.7)
+... ]
 >>> fluid_like = slab_modes(0.8, 0.01, *profiles, length=20.0)[0]
->>> full = gyrokinetic_slab_modes(0.8, 0.01, *profiles, length=20.0, points=32)[0]
+>>> full = gyrokinetic_slab_modes(
+...     0.8, 0.01, *profiles, length=20.0, points=32
+... )[0]
 >>> round(full.growth_rate / fluid_like.growth_rate, 2)
 0.75
 """
