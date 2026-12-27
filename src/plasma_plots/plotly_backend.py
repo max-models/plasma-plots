@@ -892,6 +892,19 @@ def _grid(axis) -> bool:
     return any(line.get_visible() for line in axis.get_gridlines())
 
 
+def _has_fixed_labels(axis) -> bool:
+    """Whether the major ticks have given names: set_ticks(..., labels) or a categorical axis."""
+    from matplotlib.category import StrCategoryFormatter
+    from matplotlib.ticker import FixedFormatter, FuncFormatter
+
+    formatter = axis.get_major_formatter()
+    if isinstance(formatter, FuncFormatter):
+        # set_ticklabels on fixed ticks installs a partial of this function, not a FixedFormatter
+        func = getattr(formatter.func, "func", None)
+        return getattr(func, "__name__", None) == "_format_with_dict"
+    return isinstance(formatter, (FixedFormatter, StrCategoryFormatter))
+
+
 def _clip(interval):
     lo, hi = (float(min(max(v, 0.0), 1.0)) for v in interval)
     return [lo, max(hi, lo + 1e-3)]
@@ -976,7 +989,12 @@ class _FigureConverter:
                 )
             out["range"] = [float(lo), float(hi)]
         axis = ax.xaxis if which == "x" else ax.yaxis
-        if isinstance(axis.get_major_locator(), FixedLocator):
+        if _has_fixed_labels(axis):
+            locs = axis.get_majorticklocs()
+            labels = axis.get_major_formatter().format_ticks(locs)
+            out["tickvals"] = [float(v) for v in locs]
+            out["ticktext"] = [plotly_text(label) for label in labels]
+        elif isinstance(axis.get_major_locator(), FixedLocator):
             out["tickvals"] = [float(v) for v in axis.get_major_locator().locs]
         return out
 
@@ -1017,8 +1035,9 @@ class _FigureConverter:
                 anchor=axes.xref,
                 mirror=False,
                 showgrid=False,
-                tickmode="auto",
-            )  # its own ticks, not synced to the parent's grid
+                # its own ticks, not synced to the parent's grid
+                tickmode="array" if "ticktext" in y else "auto",
+            )
             self.layout[axes.yaxis] = y
             return
         x = dict(
