@@ -50,6 +50,8 @@ Examples
 
 from __future__ import annotations
 
+import ast
+
 import numpy as np
 
 from .mpi import rank_zero
@@ -927,11 +929,23 @@ def _get_bc(bcs, axis, side):
         return None
 
 
+def _function_text(source: str) -> str:
+    """What a function of one ``return`` returns; its name and arguments for a longer one."""
+    function = ast.parse(source).body[0]
+    statements = function.body
+    if ast.get_docstring(function) is not None:
+        statements = statements[1:]
+    if len(statements) == 1 and isinstance(statements[0], ast.Return):
+        return ast.get_source_segment(source, statements[0].value)
+    arguments = ", ".join(argument.arg for argument in function.args.args)
+    return f"{function.name}({arguments})"
+
+
 def _bc_value(bc) -> str | None:
     """The value of a field boundary condition as text (``5 kV``, an expression), or ``None``.
 
-    Reads picnic's form (``bc.value.to_dict()``, a ``value`` or a ``func`` with an
-    ``expression`` and a ``unit``) and plain numbers.
+    Reads picnic's form (``bc.value.to_dict()``, a ``value`` or a ``func`` with the
+    ``source`` of a Python function and a ``unit``) and plain numbers.
     """
     value = getattr(bc, "value", None)
     if value is None:
@@ -947,8 +961,8 @@ def _bc_value(bc) -> str | None:
     if "value" in form:
         return str(form["value"]).strip() or None
     func = form.get("func")
-    if isinstance(func, dict) and func.get("expression") is not None:
-        return f"{func['expression']} {func.get('unit') or ''}".strip()
+    if isinstance(func, dict) and func.get("source") is not None:
+        return f"{_function_text(func['source'])} {func.get('unit') or ''}".strip()
     return None
 
 

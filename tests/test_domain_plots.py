@@ -500,6 +500,12 @@ class Value:
         return self.form
 
 
+def source(value, before=""):
+    """The source of a function of the position and time, as picnic keeps it."""
+    arguments = ", ".join(f"{name}: float" for name in "xyzt")
+    return f"def f({arguments}) -> float:\n{before}    return {value}"
+
+
 class BCs:
     def __init__(self, sides):
         self.sides = sides
@@ -559,7 +565,7 @@ def bcs():
             "y": {"min": BC("periodic"), "max": BC("periodic")},
             "z": {
                 "min": BC(
-                    "neumann", Value({"func": {"expression": "2*t", "unit": "V/m"}})
+                    "neumann", Value({"func": {"source": source("2*t"), "unit": "V/m"}})
                 ),
                 "max": BC("neumann", Value({})),
             },
@@ -612,6 +618,22 @@ def test_the_boundary_conditions_are_written_on_the_sides(domain2d):
         plot_domain(domain2d, boundaries={"zmin": "?"})
     with pytest.raises(ValueError, match="boundaries is True, False or a dict"):
         plot_domain(domain2d, boundaries="all")
+
+
+@pytest.mark.parametrize(
+    ("text", "label"),
+    [
+        (source("cos(y / 20) + 9"), "cos(y / 20) + 9 kV"),
+        (source("450", before='    """The electrode."""\n'), "450 kV"),
+        # too long for a label
+        (source("a * t", before="    a = 2.0\n"), "f(x, y, z, t) kV"),
+    ],
+)
+def test_a_function_is_written_as_what_it_returns(text, label):
+    from plasma_plots.geometry import _bc_text
+
+    voltage = BC("dirichlet", Value({"func": {"source": text, "unit": "kV"}}))
+    assert _bc_text(voltage, None) == rf"$\phi$ = {label}"
 
 
 def test_neumann_values_expressions_and_unknown_types(bcs):
