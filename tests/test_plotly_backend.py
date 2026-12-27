@@ -758,6 +758,74 @@ def test_bars_become_bar_traces():
     assert figure.layout.bargap == 0 and figure.layout.barmode == "overlay"
 
 
+@pytest.mark.parametrize("which", ["x", "y"])
+def test_tick_labels_are_kept(which):
+    """set_xticks and set_yticks with labels name the ticks, formulas and markup included."""
+    fig, ax = plt.subplots()
+    ax.plot([0, 2], [0, 2])
+    getattr(ax, f"set_{which}ticks")(range(3), ["a", r"$\omega_0$", "b<c"])
+    layout = to_plotly(fig).layout
+    named, plain = layout.xaxis, layout.yaxis
+    if which == "y":
+        named, plain = plain, named
+    assert named.tickvals == (0, 1, 2)
+    assert named.ticktext == ("a", "ω<sub>0</sub>", "b&lt;c")
+    assert plain.tickvals is None and plain.ticktext is None
+
+
+@pytest.mark.parametrize("which", ["x", "y"])
+def test_categorical_bars_keep_their_names(which):
+    fig, ax = plt.subplots()
+    (ax.bar if which == "x" else ax.barh)(["a", "b"], [1, 2])
+    layout = to_plotly(fig).layout
+    named, plain = layout.xaxis, layout.yaxis
+    if which == "y":
+        named, plain = plain, named
+    assert named.tickvals == (0, 1) and named.ticktext == ("a", "b")
+    assert plain.tickvals is None and plain.ticktext is None
+
+
+def test_labels_of_a_fixed_formatter_follow_the_tick_positions():
+    from matplotlib.ticker import FixedFormatter, FixedLocator
+
+    fig, ax = plt.subplots()
+    ax.plot([0, 2], [0, 2])
+    ax.xaxis.set_major_locator(FixedLocator([0.5, 1.5]))
+    ax.xaxis.set_major_formatter(FixedFormatter(["low", "high"]))
+    axis = to_plotly(fig).layout.xaxis
+    assert axis.tickvals == (0.5, 1.5) and axis.ticktext == ("low", "high")
+
+
+def test_a_twin_axis_keeps_its_tick_labels():
+    """A twin has its own ticks: automatic ones, unless they are named."""
+    fig, ax = plt.subplots()
+    ax.plot([0, 1], [0, 1])
+    twin = ax.twinx()
+    twin.plot([0, 1], [0, 2])
+    assert to_plotly(fig).layout.yaxis2.tickmode == "auto"
+    twin.set_yticks([0, 2], ["off", "on"])
+    axis = to_plotly(fig).layout.yaxis2
+    assert axis.tickmode == "array"
+    assert axis.tickvals == (0, 2) and axis.ticktext == ("off", "on")
+
+
+def test_numeric_and_log_ticks_have_no_tick_text():
+    from matplotlib.ticker import FuncFormatter
+
+    fig, (left, right) = plt.subplots(1, 2)
+    left.plot([0, 2], [0, 2])
+    left.set_xticks([0, 1, 2])
+    left.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.1f}"))
+    right.loglog([1, 1000], [1, 1000])
+    layout = to_plotly(fig).layout
+    assert layout.xaxis.tickvals == (0, 1, 2)
+    for axis in (layout.yaxis, layout.xaxis2, layout.yaxis2):
+        assert axis.tickvals is None
+    assert layout.xaxis2.type == "log" and layout.xaxis2.dtick == 1
+    for axis in (layout.xaxis, layout.yaxis, layout.xaxis2, layout.yaxis2):
+        assert axis.ticktext is None and axis.tickmode is None
+
+
 def test_an_unfilled_polygon_keeps_its_outline():
     """A step histogram is an unfilled polygon: its outline is the line, not a transparent fill."""
     fig, ax = plt.subplots()
