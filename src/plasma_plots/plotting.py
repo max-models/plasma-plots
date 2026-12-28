@@ -3775,6 +3775,7 @@ def animate_zoom(
         fig, update, frames=range(int(frames)), interval=interval, blit=False
     )
     _label_frames(animation, "magnification", zooms)
+    animation._plasma_still = True  # for the Plotly version: only the view moves
     _detach_figure(fig)
     return animation
 

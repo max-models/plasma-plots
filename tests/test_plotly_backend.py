@@ -1002,6 +1002,23 @@ def test_a_zoom_stores_the_field_once_and_moves_only_the_axes():
             blob.plasma.plot.zoom(point, factor, x="eta1", y="eta2")
 
 
+def test_a_zoom_converts_its_fields_only_once(monkeypatch):
+    converted = []
+    artists = plasma_plots.plotly_backend._FigureConverter._artists
+    monkeypatch.setattr(
+        plasma_plots.plotly_backend._FigureConverter,
+        "_artists",
+        lambda self, axes: converted.append(1) or artists(self, axes),
+    )
+    blob = growing_blob().isel(t=-1)
+    blob.plasma.plot.slice(x="eta1", y="eta2", backend="plotly")
+    once = len(converted)
+    blob.plasma.plot.zoom(
+        (0.25, 0.5), 10, frames=6, x="eta1", y="eta2", backend="plotly"
+    )
+    assert len(converted) == 2 * once
+
+
 def test_the_frames_are_rounded_to_a_thousandth_in_single_precision(monkeypatch):
     blob = growing_blob()
     draw = functools.partial(

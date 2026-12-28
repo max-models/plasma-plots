@@ -2310,7 +2310,8 @@ class _FigureConverter:
             else:
                 trace["hoverlabel"] = {**trace.get("hoverlabel", {}), "namelength": 0}
 
-    def convert(self):
+    def convert(self, artists=True):
+        """The data and the layout; without ``artists`` only the axes, titles and color bars."""
         self.axes, colorbars = self._classify()
         self.native = (
             sum(1 for a in self.axes if a.parent is None) == 1
@@ -2341,7 +2342,8 @@ class _FigureConverter:
         )
         for axes in self.axes:
             self._axes_layout(axes)
-            self._artists(axes)
+            if artists:
+                self._artists(axes)
         self._coloraxis_layout()
         self._titles(suptitle)
         layout = self.layout
@@ -2533,6 +2535,8 @@ def _aligned(snapshots):
 
 def _same(a, b) -> bool:
     """Whether two converted traces (nested dicts, lists and arrays) are equal."""
+    if a is b:
+        return True
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
     if isinstance(a, (np.ndarray, list, tuple)) or isinstance(
@@ -2585,8 +2589,9 @@ def _compact(frames, layout):
             continue
         axis = layout.get(trace.get("coloraxis"), {})
         for key in ("z", "customdata"):
-            rows = [frame[j] for frame in frames if key in frame[j]]
-            arrays = {id(row[key]): np.asarray(row[key], dtype=float) for row in rows}
+            # frames may share a trace that never changes
+            rows = {id(f[j]): f[j] for f in frames if key in f[j]}
+            arrays = {i: np.asarray(row[key], dtype=float) for i, row in rows.items()}
             finite = [a[np.isfinite(a)] for a in arrays.values()]
             low = min((a.min() for a in finite if a.size), default=0.0)
             high = max((a.max() for a in finite if a.size), default=0.0)
@@ -2608,8 +2613,8 @@ def _compact(frames, layout):
                 rounded = {i: np.rint(a / step) * step for i, a in arrays.items()}
             if largest > np.finfo(np.float32).max:
                 continue
-            for row in rows:
-                row[key] = rounded[id(row[key])].astype(np.float32)
+            for i, row in rows.items():
+                row[key] = rounded[i].astype(np.float32)
 
 
 def animation_to_plotly(
@@ -2683,6 +2688,24 @@ def animation_to_plotly(
             warnings.simplefilter("error", ConversionWarning)
         for frame in frames:
             animation._func(frame, *animation._args)
+            if snapshots and getattr(animation, "_plasma_still", False):
+                # only the view moves: the drawn fields are those of the first frame
+                first = snapshots[0]
+                layout = _FigureConverter(animation._fig).convert(artists=False)[
+                    "layout"
+                ]
+                snapshots.append(
+                    {
+                        "data": first["data"],
+                        "layout": {
+                            key: layout.get(key, value)
+                            if key == "title" or re.fullmatch(r"[xy]axis\d*", key)
+                            else value
+                            for key, value in first["layout"].items()
+                        },
+                    }
+                )
+                continue
             snapshots.append(_FigureConverter(animation._fig).convert())
     animation._draw_was_started = (
         True  # it was drawn, frame by frame: no "deleted without rendering" warning
