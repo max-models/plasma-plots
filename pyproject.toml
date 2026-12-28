@@ -43,6 +43,7 @@ optional-dependencies.dev = [
   "openpmd-api",
   "pre-commit",
   "pytest",
+  "pytest-xdist",
   "ruff",
   "struphy>=3.4.0",
 ]
@@ -135,6 +136,7 @@ lint.ignore = [
 [tool.pytest]
 ini_options.markers = [
   "simulation: runs a real struphy simulation; needs compiled kernels",
+  "slow: takes more than ten seconds; left out of pull requests into devel",
 ]
 ini_options.testpaths = [
   "tests",

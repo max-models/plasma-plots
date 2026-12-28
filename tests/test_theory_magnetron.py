@@ -62,6 +62,7 @@ def test_hull_cylindrical_formula():
 
 
 @pytest.mark.parametrize("ra, rc", [(0.06, 0.01), (0.03, 0.02)])
+@pytest.mark.slow
 def test_hull_cylindrical_orbit(ra, rc):
     """An electron from rest reaches the anode below B_c and is confined above it."""
     v = 300.0
@@ -70,6 +71,7 @@ def test_hull_cylindrical_orbit(ra, rc):
     assert not coaxial_reaches_anode(1.03 * bc, ra, rc, v)
 
 
+@pytest.mark.slow
 def test_hull_planar_orbit():
     """The coaxial test in the thin-gap limit is the planar one; check with a very thin gap."""
     rc, d, v = 1.0, 0.005, 100.0

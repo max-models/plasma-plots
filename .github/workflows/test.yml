@@ -13,7 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        # A pull request into devel runs the oldest and the newest Python, without the tests marked
+        # slow; the push to devel after it, and everything that targets main, runs all of them.
+        python-version: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref != 'main' && '["3.10", "3.14"]' || '["3.10", "3.11", "3.12", "3.13", "3.14"]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -64,7 +66,11 @@ jobs:
         run: sudo apt-get install -y xvfb libgl1 libglx-mesa0 libosmesa6
 
       - name: Run tests
-        run: xvfb-run -a pytest -v
+        env:
+          OMP_NUM_THREADS: 1 # one worker per core already
+          OPENBLAS_NUM_THREADS: 1
+          MARKERS: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && 'not slow' || '' }}
+        run: xvfb-run -a pytest -n auto --dist worksteal --durations 10 -m "$MARKERS"
 
   # The views of simgeometry and mpiarray objects (tests/test_geometry_views.py), drawn from
   # the real objects, in an environment without struphy. Their devel branches: the views read
