@@ -1284,6 +1284,10 @@ class _FigureConverter:
             "borderwidth": 1,
             "font": {"size": 10},
         }
+        if getattr(owner.ax.get_legend(), "_plasma_above", False):
+            top = 1 if self.native else _clip(domain_y)[1]
+            self.layout[name].update(y=top, yanchor="bottom", borderwidth=0)
+            self.layout[name]["bgcolor"] = "rgba(255, 255, 255, 0)"
 
     def _shown(self, axes, label) -> dict:
         """The legend options of a trace with this Matplotlib label."""
@@ -2310,7 +2314,8 @@ class _FigureConverter:
             else:
                 trace["hoverlabel"] = {**trace.get("hoverlabel", {}), "namelength": 0}
 
-    def convert(self):
+    def convert(self, artists=True):
+        """The data and the layout; without ``artists`` only the axes, titles and color bars."""
         self.axes, colorbars = self._classify()
         self.native = (
             sum(1 for a in self.axes if a.parent is None) == 1
@@ -2341,7 +2346,8 @@ class _FigureConverter:
         )
         for axes in self.axes:
             self._axes_layout(axes)
-            self._artists(axes)
+            if artists:
+                self._artists(axes)
         self._coloraxis_layout()
         self._titles(suptitle)
         layout = self.layout
@@ -2533,6 +2539,8 @@ def _aligned(snapshots):
 
 def _same(a, b) -> bool:
     """Whether two converted traces (nested dicts, lists and arrays) are equal."""
+    if a is b:
+        return True
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
     if isinstance(a, (np.ndarray, list, tuple)) or isinstance(
@@ -2550,6 +2558,43 @@ def _same(a, b) -> bool:
             )
         return bool(np.array_equal(x, y))
     return a == b
+
+
+def _hide_unseen(frames, layouts, smallest=1 / 200):
+    """Hide the heatmaps of a zoom that a frame does not show: a browser redraws every visible one.
+
+    Those are the ones behind a finer heatmap that fills the axes, and those of a pixel or two
+    (``smallest`` of the axes). The first one stays, for a reader who zooms out.
+    """
+    boxes = {}  # trace index -> its extent and whether it has no gaps
+    for j, trace in enumerate(frames[0]):
+        if trace.get("type") == "heatmap":
+            x, y = np.asarray(trace["x"]), np.asarray(trace["y"])
+            if x.dtype.kind == y.dtype.kind == "f":
+                box = (x.min(), x.max(), y.min(), y.max())
+                full = trace.get("opacity", 1) == 1 and np.isfinite(trace["z"]).all()
+                boxes[j] = box, bool(full)
+    for frame, layout in zip(frames, layouts):
+        covered = set()  # the axes that a heatmap drawn later fills
+        for j in reversed(boxes):
+            (x0, x1, y0, y1), full = boxes[j]
+            names = frame[j].get("xaxis", "x"), frame[j].get("yaxis", "y")
+            axes = [layout.get(f"{name[0]}axis{name[1:]}", {}) for name in names]
+            if any("range" not in a or a.get("type") == "log" for a in axes):
+                continue
+            (left, right), (low, high) = (sorted(a["range"]) for a in axes)
+            size = min((x1 - x0) / (right - left), (y1 - y0) / (high - low))
+            seen = j == min(boxes) or (names not in covered and size >= smallest)
+            frame[j] = {**frame[j], "visible": bool(seen)}
+            dx, dy = 1e-3 * (right - left), 1e-3 * (high - low)
+            if (
+                full
+                and x0 <= left + dx
+                and x1 >= right - dx
+                and y0 <= low + dy
+                and y1 >= high - dy
+            ):
+                covered.add(names)
 
 
 def _constant_keys(frames):
@@ -2586,7 +2631,9 @@ def _compact(frames, layout):
         axis = layout.get(trace.get("coloraxis"), {})
         for key in ("z", "customdata"):
             rows = [frame[j] for frame in frames if key in frame[j]]
-            arrays = {id(row[key]): np.asarray(row[key], dtype=float) for row in rows}
+            # frames may share the values of a field that never changes
+            shared = {id(row[key]): row[key] for row in rows}
+            arrays = {i: np.asarray(v, dtype=float) for i, v in shared.items()}
             finite = [a[np.isfinite(a)] for a in arrays.values()]
             low = min((a.min() for a in finite if a.size), default=0.0)
             high = max((a.max() for a in finite if a.size), default=0.0)
@@ -2608,8 +2655,9 @@ def _compact(frames, layout):
                 rounded = {i: np.rint(a / step) * step for i, a in arrays.items()}
             if largest > np.finfo(np.float32).max:
                 continue
+            single = {i: values.astype(np.float32) for i, values in rounded.items()}
             for row in rows:
-                row[key] = rounded[id(row[key])].astype(np.float32)
+                row[key] = single[id(row[key])]
 
 
 def animation_to_plotly(
@@ -2683,11 +2731,31 @@ def animation_to_plotly(
             warnings.simplefilter("error", ConversionWarning)
         for frame in frames:
             animation._func(frame, *animation._args)
+            if snapshots and getattr(animation, "_plasma_still", False):
+                # only the view moves: the drawn fields are those of the first frame
+                first = snapshots[0]
+                layout = _FigureConverter(animation._fig).convert(artists=False)[
+                    "layout"
+                ]
+                snapshots.append(
+                    {
+                        "data": first["data"],
+                        "layout": {
+                            key: layout.get(key, value)
+                            if key == "title" or re.fullmatch(r"[xy]axis\d*", key)
+                            else value
+                            for key, value in first["layout"].items()
+                        },
+                    }
+                )
+                continue
             snapshots.append(_FigureConverter(animation._fig).convert())
     animation._draw_was_started = (
         True  # it was drawn, frame by frame: no "deleted without rendering" warning
     )
     traces = _aligned(snapshots)  # one list per frame, the same traces in every one
+    if getattr(animation, "_plasma_still", False):
+        _hide_unseen(traces, [snapshot["layout"] for snapshot in snapshots])
     first = snapshots[0]
     _compact(traces, first["layout"])
     # axes whose limits change, e.g. a zoom
@@ -2696,6 +2764,17 @@ def animation_to_plotly(
         for key, axis in first["layout"].items()
         if re.fullmatch(r"[xy]axis\d*", key)
         and any(s["layout"][key].get("range") != axis.get("range") for s in snapshots)
+    ]
+    # color scales that change, e.g. with limits of their own in every frame
+    scales = [
+        key
+        for key in {
+            k for s in snapshots for k in s["layout"] if k.startswith("coloraxis")
+        }
+        if not all(
+            _same(s["layout"].get(key, []), first["layout"].get(key, []))
+            for s in snapshots
+        )
     ]
     figure = go.Figure(data=traces[0], layout=first["layout"])
     # a frame names only what changes: traces that are the same in every frame (a static contour,
@@ -2721,8 +2800,7 @@ def animation_to_plotly(
                     key: snapshot["layout"].get(
                         key, [] if key != "title" else {"text": ""}
                     )
-                    for key in _FRAME_LAYOUT
-                    + tuple(k for k in snapshot["layout"] if k.startswith("coloraxis"))
+                    for key in (*_FRAME_LAYOUT, *sorted(scales))
                 },
                 **{
                     key: {"range": snapshot["layout"][key].get("range")}

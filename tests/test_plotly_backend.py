@@ -991,7 +991,8 @@ def test_a_zoom_stores_the_field_once_and_moves_only_the_axes():
     figure = blob.plasma.plot.zoom(
         (0.25, 0.5), 100, frames=5, x="eta1", y="eta2", backend="plotly"
     ).fig
-    assert len(figure.frames) == 5 and all(not frame.data for frame in figure.frames)
+    assert len(figure.frames) == 5
+    assert all(trace.z is None for frame in figure.frames for trace in frame.data)
     first, last = (figure.frames[i].layout.xaxis.range for i in (0, -1))
     assert (last[1] - last[0]) * 100 == pytest.approx(first[1] - first[0])
     place = [(0.25 - low) / (high - low) for low, high in (first, last)]
@@ -1000,6 +1001,55 @@ def test_a_zoom_stores_the_field_once_and_moves_only_the_axes():
     for point, factor in (((2.0, 0.5), 10), ((0.5, 0.5), 1)):
         with pytest.raises(ValueError):
             blob.plasma.plot.zoom(point, factor, x="eta1", y="eta2")
+
+
+def test_a_zoom_converts_its_fields_only_once(monkeypatch):
+    converted = []
+    artists = plasma_plots.plotly_backend._FigureConverter._artists
+    monkeypatch.setattr(
+        plasma_plots.plotly_backend._FigureConverter,
+        "_artists",
+        lambda self, axes: converted.append(1) or artists(self, axes),
+    )
+    blob = growing_blob().isel(t=-1)
+    blob.plasma.plot.slice(x="eta1", y="eta2", backend="plotly")
+    once = len(converted)
+    blob.plasma.plot.zoom(
+        (0.25, 0.5), 10, frames=6, x="eta1", y="eta2", backend="plotly"
+    )
+    assert len(converted) == 2 * once
+
+
+def test_a_zoom_hides_the_layers_a_frame_does_not_show():
+    def square(half, gap=False):
+        x = 0.5 + half * np.linspace(-1, 1, 20)
+        z = np.ones((20, 20))
+        if gap:
+            z[0, 0] = np.nan
+        return xr.DataArray(z, coords={"x": x, "y": x}, dims=("x", "y"), name="f")
+
+    layers = [square(0.05), square(0.005, gap=True), square(5e-4)]
+    figure = (
+        square(0.5)
+        .plasma.plot.zoom(
+            (0.5, 0.5),
+            1000,
+            frames=4,  # zooms of 1, 10, 100 and 1000
+            x="x",
+            y="y",
+            overlays={"layers": [{"data": data} for data in layers]},
+            backend="plotly",
+        )
+        .fig
+    )
+    # a layer from a pixel on, until one without gaps fills the axes; the first field always
+    shown = [
+        {j for j, trace in zip(frame.traces, frame.data) if trace.visible}
+        for frame in figure.frames
+    ]
+    assert shown == [{1, 2}, {1, 2, 3}, {1, 2, 3}, {3}]
+    assert figure.data[0].visible is not False
+    assert all(trace.z is None for frame in figure.frames for trace in frame.data)
 
 
 def test_the_frames_are_rounded_to_a_thousandth_in_single_precision(monkeypatch):
@@ -1033,3 +1083,7 @@ def test_named_cells_are_in_the_legend_and_leave_the_cursor_to_the_field():
     ).fig
     cells = next(trace for trace in figure.data if trace.name == "patches")
     assert cells.showlegend and cells.hoverinfo == "skip"
+    legend = figure.layout.legend  # above the field
+    assert (legend.y, legend.yanchor) == (1, "bottom")
+    # the color scale of all frames is in the figure only
+    assert all(frame.layout.coloraxis.cmin is None for frame in figure.frames)
