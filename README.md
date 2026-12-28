@@ -33,7 +33,7 @@ uv pip install "plasma-plots[netcdf,plotly]"      # with extras
 | `profiling` | Timing summaries and profiling plots | `scope-profiler[pproc]` |
 | `desc` | Evaluate DESC equilibria | `desc-opt` |
 | `gallery` | Export Struphy example-gallery figures and profiling | `plotly`, `kaleido`, `scope-profiler[pproc]>=0.6.1` |
-| `dev` | Tests, linting and documentation tooling | `pytest`, `pytest-xdist`, `ruff`, `h5py`, `griffe`, `struphy>=3.4.0` |
+| `dev` | Tests, linting and documentation tooling | `pytest`, `pytest-split`, `pytest-xdist`, `ruff`, `h5py`, `griffe`, `struphy>=3.4.0` |
 
 Struphy is installed by the `dev` extra; otherwise install it separately as
 described below. GVEC and Zarr are separate installations. Install

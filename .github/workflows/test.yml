@@ -9,21 +9,31 @@ on:
 
 jobs:
   test:
+    name: test (${{ matrix.python-version }}, ${{ matrix.shard }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         # A pull request into devel runs the oldest and the newest Python, without the tests marked
-        # slow; the push to devel after it, and everything that targets main, runs all of them.
+        # slow, split over two jobs each; the push to devel after it, and everything that targets
+        # main, runs all tests on all versions, one job each.
         python-version: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref != 'main' && '["3.10", "3.14"]' || '["3.10", "3.11", "3.12", "3.13", "3.14"]') }}
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref != 'main' && '[1, 2]' || '[1]') }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           python-version: ${{ matrix.python-version }}
-          cache: pip
+          enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            requirements-devel.txt
+
+      - name: Create the environment
+        run: |
+          uv venv
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       # The test suite exercises plasma_plots against real struphy output
       # objects (struphy.post_processing.output.Output and friends), so
@@ -43,21 +53,18 @@ jobs:
         # Not simgeometry: it needs cunumpy 0.7.2 or newer, struphy (dev) allows at most 0.7.0;
         # the domain tests draw stand-ins for its shapes, and the geometry job below runs the
         # views of the real simgeometry and mpiarray objects.
-        run: pip install -e ".[dev,profiling,pyvista,desc,plotly,netcdf]"
+        run: uv pip install --no-sources -e ".[dev,profiling,pyvista,desc,plotly,netcdf]"
 
       # Runs that do not target main replace the max-models dependencies with their devel
-      # branches; PRs to main and the release use PyPI only. Uninstall first: pip keeps an
-      # installed package of the same version.
+      # branches; PRs to main and the release use PyPI only.
       - name: Install the devel branches of the max-models dependencies
         if: (github.base_ref || github.ref_name) != 'main'
-        run: |
-          pip uninstall -y -r requirements-devel.txt
-          pip install -r requirements-devel.txt
+        run: uv pip install --no-sources -r requirements-devel.txt
 
       # plasma_plots.scene exports with trame-pyvista (the scene extra). struphy pins an older
       # trame-vtk than VTK 9.7 needs, so install it separately, as the docs workflow does.
       - name: Install the interactive scene export
-        run: pip install trame-pyvista nest-asyncio2
+        run: uv pip install trame-pyvista nest-asyncio2
 
       # The PyVista tests build scenes off-screen, which needs a virtual display
       # and Mesa's software OpenGL. Tests marked `simulation` (real struphy runs,
@@ -70,7 +77,9 @@ jobs:
           OMP_NUM_THREADS: 1 # one worker per core already
           OPENBLAS_NUM_THREADS: 1
           MARKERS: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && 'not slow' || '' }}
-        run: xvfb-run -a pytest -n auto --dist worksteal --durations 10 -m "$MARKERS"
+          SPLIT: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && format('--splits 2 --group {0} --splitting-algorithm least_duration', matrix.shard) || '' }}
+        # four workers: "auto" counts the two physical cores of the runner
+        run: xvfb-run -a pytest -n 4 --dist worksteal --durations 10 -m "$MARKERS" $SPLIT
 
   # The views of simgeometry and mpiarray objects (tests/test_geometry_views.py), drawn from
   # the real objects, in an environment without struphy. Their devel branches: the views read

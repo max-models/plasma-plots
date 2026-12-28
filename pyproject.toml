@@ -43,6 +43,7 @@ optional-dependencies.dev = [
   "openpmd-api",
   "pre-commit",
   "pytest",
+  "pytest-split",
   "pytest-xdist",
   "ruff",
   "struphy>=3.4.0",
