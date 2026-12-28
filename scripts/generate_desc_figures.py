@@ -34,6 +34,8 @@ import plasma_plots
 from plasma_plots.analysis import surface_average, volume_integral
 from plasma_plots.plotting import save_figure  # noqa: E402
 
+from web_figures import save_web_figure  # noqa: E402
+
 # DESC's notes on JAX, grids and resolutions
 warnings.filterwarnings("ignore", module="desc")
 
@@ -41,9 +43,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 OUT = DOCS / "src" / "assets" / "figures"
 NUMBERS = DOCS / "src" / "assets" / "desc" / "numbers.txt"
-PLOTLY_OUT = DOCS / "public" / "plotly"
 PYVISTA_OUT = DOCS / "public" / "pyvista"
-for folder in (OUT, NUMBERS.parent, PLOTLY_OUT, PYVISTA_OUT):
+for folder in (OUT, NUMBERS.parent, PYVISTA_OUT):
     folder.mkdir(parents=True, exist_ok=True)
 
 
@@ -53,20 +54,6 @@ def save(result, filename):
     for path in save_figure(result, OUT / stem, formats=(ext,), dark=True):
         print(f"wrote {path}")
     plt.close(result.fig)
-
-
-def save_plotly(result, filename):
-    """A web figure and its posters for light and dark mode (kaleido)."""
-    print(f"wrote {result.save(PLOTLY_OUT / f'{filename}.plotly.json')}")
-    try:
-        for poster in save_figure(
-            result, PLOTLY_OUT / filename, formats=(), posters=True
-        ):
-            print(f"wrote {poster}")
-    except (
-        Exception
-    ) as error:  # no kaleido or no browser for it: the page shows no poster
-        print(f"skipped the posters of {filename}: {error}")
 
 
 def example(name):
@@ -307,7 +294,7 @@ except ImportError as exc:  # pragma: no cover - optional
 try:
     import plotly  # noqa: F401
 
-    save_plotly(
+    save_web_figure(
         ev["|B|"].plasma.plot.slice(
             coords="physical",
             plane="RZ",
@@ -317,13 +304,13 @@ try:
         ),
         "plotly_desc_poloidal_plane",
     )
-    save_plotly(
+    save_web_figure(
         surfaces["precise_QH"]["|B|"].plasma.plot.slice(
             x="zeta", y="theta_P", rho=1.0, levels=12, backend="plotly"
         ),
         "plotly_desc_qh_surface",
     )
-    save_plotly(
+    save_web_figure(
         ev.iota.plasma.plot.lineout(rationals=4, backend="plotly"),
         "plotly_desc_iota",
     )

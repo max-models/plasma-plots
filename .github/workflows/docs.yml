@@ -92,6 +92,8 @@ jobs:
               needed = {name.removeprefix("scripts/").removesuffix(".py") for name in changed}
               if any(name.startswith("scripts/data/") for name in changed):
                   needed |= set(groups["coils"])
+              if "web_figures" in needed:  # the helper of all scripts with interactive charts
+                  needed |= {f"generate_{name}_figures" for name in ("docs", "openpmd", "gvec", "desc")}
               groups = {name: [s for s in scripts if s in needed] for name, scripts in groups.items()}
           run = [{"name": name, "targets": " ".join(scripts)} for name, scripts in groups.items() if scripts]
           print("groups=" + json.dumps(run))
@@ -152,6 +154,9 @@ jobs:
           python -m pip install -r requirements-devel.txt
 
       - name: Generate the figures
+        env:
+          # The image has kaleido's Chrome in root's home, a job in a container another HOME
+          XDG_DATA_HOME: /root/.local/share
         run: xvfb-run -a make ${{ matrix.targets }}
 
       - uses: actions/upload-artifact@v4
@@ -299,6 +304,16 @@ jobs:
       # the scripts in examples/, run here (not in the docs build) for the Gallery pages
       - name: Run gallery examples
         run: make gallery
+
+      # the scripts go on without a browser for kaleido, and a missing picture breaks no build
+      - name: Check that the pictures of the interactive charts exist
+        run: |
+          missing=$(grep -rhoE '(poster|posterDark)="/plotly/[^"]+' docs/src/content | cut -d'"' -f2 |
+            sort -u | while read -r path; do [ -f "docs/public$path" ] || echo "$path"; done)
+          if [ -n "$missing" ]; then
+            echo "::error::Missing posters (see the logs of the figures jobs):" $missing
+            exit 1
+          fi
 
       - name: Write the API index
         run: make api_index

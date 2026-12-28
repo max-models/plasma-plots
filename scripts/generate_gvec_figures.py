@@ -39,13 +39,14 @@ import plasma_plots
 from plasma_plots.analysis import volume_integral
 from plasma_plots.plotting import save_figure  # noqa: E402
 
+from web_figures import save_web_figure  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 OUT = DOCS / "src" / "assets" / "figures"
 NUMBERS = DOCS / "src" / "assets" / "gvec" / "numbers.txt"
-PLOTLY_OUT = DOCS / "public" / "plotly"
 PYVISTA_OUT = DOCS / "public" / "pyvista"
-for folder in (OUT, NUMBERS.parent, PLOTLY_OUT, PYVISTA_OUT):
+for folder in (OUT, NUMBERS.parent, PYVISTA_OUT):
     folder.mkdir(parents=True, exist_ok=True)
 WORK = Path(tempfile.mkdtemp(prefix="gvec-runs-"))
 
@@ -56,20 +57,6 @@ def save(result, filename):
     for path in save_figure(result, OUT / stem, formats=(ext,), dark=True):
         print(f"wrote {path}")
     plt.close(result.fig)
-
-
-def save_plotly(result, filename):
-    """A web figure and its posters for light and dark mode (kaleido)."""
-    print(f"wrote {result.save(PLOTLY_OUT / f'{filename}.plotly.json')}")
-    try:
-        for poster in save_figure(
-            result, PLOTLY_OUT / filename, formats=(), posters=True
-        ):
-            print(f"wrote {poster}")
-    except (
-        Exception
-    ) as error:  # no kaleido or no browser for it: the page shows no poster
-        print(f"skipped the posters of {filename}: {error}")
 
 
 def equilibrium(parameters, name):
@@ -402,7 +389,7 @@ if not os.environ.get("PLASMA_PLOTS_SKIP_W7X"):
 try:
     import plotly  # noqa: F401
 
-    save_plotly(
+    save_web_figure(
         ev.mod_B.plasma.plot.slice(
             coords="physical",
             plane="RZ",
@@ -412,13 +399,13 @@ try:
         ),
         "plotly_gvec_poloidal_plane",
     )
-    save_plotly(
+    save_web_figure(
         boozer.mod_B.plasma.plot.slice(
             x="zeta_B", y="theta_B", rho=0.5, levels=12, backend="plotly"
         ),
         "plotly_gvec_boozer_surface",
     )
-    save_plotly(
+    save_web_figure(
         ev.iota.plasma.plot.lineout(rationals=4, backend="plotly"),
         "plotly_gvec_iota",
     )
