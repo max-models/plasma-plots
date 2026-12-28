@@ -212,6 +212,7 @@ from .desc import from_desc
 from .figures import figure
 from .geometry import plot_domain
 from .gvec import from_gvec
+from .movie import Movie
 from .mpi import SkippedPlot, is_plotting_rank, mpi_rank
 from .openpmd import from_openpmd, openpmd_meshes
 from .paraview_view import open_in_paraview, paraview_script
@@ -223,6 +224,7 @@ from .styles import get_style, set_style, style
 from .trees import animate_quadtree, plot_quadtree
 
 __all__ = [
+    "Movie",
     "SkippedPlot",
     "PlasmaAccessor",
     "amr_cells",

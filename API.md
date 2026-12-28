@@ -579,6 +579,16 @@ Spectral diagnostics of a run's products, as out.analysis.<kind>(product, ...).
 - `plasma_plots.amr_to_grid(cells, values, *, level=None, name=None, x='x', y='y', attrs=None)`: Put a field on the leaves onto a uniform grid, as a labeled (y, x) DataArray.
   - e.g. `n = amr_to_grid(cells, density, attrs={"label": "$n_i$", "units": "m$^{-3}$"})`
   - e.g. `n.plasma.plot.slice(x="x", y="y", overlays={"cells": cells})`
+- `plasma_plots.Movie(*fields, level=None)`: The fields of a mesh at several times, on one uniform grid, and its patches.
+  - e.g. `movie = Movie("density", "light", level=2)`
+  - e.g. `movie.add(0.0, mesh)`
+- `plasma_plots.Movie.add(time, mesh)`: Add a frame.
+- `plasma_plots.Movie.dataset()`: The fields of all frames.
+- `plasma_plots.Movie.play(data=None, **options)`: Animate a field, with the outlines of the patches.
+  - e.g. `movie.play("density", cmap="magma", title="Density")`
+- `plasma_plots.Movie.picture(data=None, number=-1, *, dpi=150, **options)`: Draw one frame without its axes, title and legend, e.g. for a card on a page.
+  - e.g. `picture = movie.picture("density", 27, cmap="magma")`
+  - e.g. `Path("density.png").write_bytes(picture.data)`
 - `plasma_plots.set_backend(backend)`: Set the backend of every plot that does not pass backend= itself.
   - e.g. `previous = plasma_plots.set_backend("plotly")`
   - e.g. `phi.plasma.plot.slice(t=-1, eta3=0)  # a Plotly figure`

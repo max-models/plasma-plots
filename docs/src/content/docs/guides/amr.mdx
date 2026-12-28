@@ -88,6 +88,26 @@ blob as it drifts. With `backend="plotly"` the frames get a slider.
 
 <PlotlyFigure src="/plotly/plotly_amr_movie.plotly.json" poster="/plotly/plotly_amr_movie.png" posterDark="/plotly/plotly_amr_movie.dark.png" />
 
+## A movie of a running simulation
+
+```python
+movie = plasma_plots.Movie("density", level=3)
+for time in times:
+    advance(mesh, time)
+    movie.add(time, mesh)
+movie.play(cmap="magma", title="Density")
+```
+
+`Movie` keeps the fields of a mesh and its patches while a simulation runs. The
+mesh is any object with `to_xarray(level=, fields=, composite=True)` and
+`corners()`, such as the `AMRHierarchy` of
+[patchwork](https://max-models.github.io/patchwork/); `level` is the level whose
+uniform grid the fields are put on. `play` outlines the patches of each frame,
+and with the Plotly backend a click on *patches* in the legend hides them. It
+also takes an array made from `movie.dataset()`, e.g. the ratio of two fields.
+`movie.picture(number=27)` draws one frame without axes, as a PNG. A simulation
+on a uniform grid adds `xarray` data instead of a mesh.
+
 ## HDF5 dumps
 
 A quadtree code can write its fields to HDF5 as a table of leaves (level and
