@@ -41,6 +41,8 @@ from plasma_plots.plotting import (
     save_figure,
 )
 
+from web_figures import save_web_figure  # noqa: E402
+
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 OUT = DOCS / "src" / "assets" / "figures"
 OUT.mkdir(parents=True, exist_ok=True)
@@ -49,9 +51,6 @@ OUT.mkdir(parents=True, exist_ok=True)
 # GIFs to a single static frame. Files under public/ are served as-is.
 PUBLIC_OUT = DOCS / "public" / "figures"
 PUBLIC_OUT.mkdir(parents=True, exist_ok=True)
-# Web figures (<name>.plotly.json) for the theme's <PlotlyFigure>, served as-is from public/.
-PLOTLY_OUT = DOCS / "public" / "plotly"
-PLOTLY_OUT.mkdir(parents=True, exist_ok=True)
 # Standalone interactive PyVista scenes (vtk.js inlined), loaded in an iframe by <PyVistaScene>.
 PYVISTA_OUT = DOCS / "public" / "pyvista"
 PYVISTA_OUT.mkdir(parents=True, exist_ok=True)
@@ -84,22 +83,6 @@ def save(result, filename):
 
 def save_fig(fig, filename):
     save(PlotResult(fig), filename)
-
-
-def save_interactive(result, name):
-    """A web figure for the theme's <PlotlyFigure>, ``public/plotly/<name>.plotly.json``, and its
-    posters for light and dark mode, ``<name>.png`` and ``<name>.dark.png`` (kaleido)."""
-    path = result.save(PLOTLY_OUT / f"{name}.plotly.json")
-    print(f"wrote {path}")
-    try:
-        for poster in save_figure(
-            result, PLOTLY_OUT / name, formats=(), posters=True
-        ):
-            print(f"wrote {poster}")
-    except (
-        Exception
-    ) as error:  # no kaleido or no browser for it: the page shows no poster
-        print(f"skipped the posters of {name}: {error}")
 
 
 # =============================================================================
@@ -571,7 +554,7 @@ try:
     def save_plotly(fig, filename, *, width=560, height=440):
         # a web figure for the theme's <PlotlyFigure>; width/height give its aspect ratio
         fig.update_layout(width=width, height=height)
-        save_interactive(PlotResult(fig), filename)
+        save_web_figure(PlotResult(fig), filename)
 
     selected = field.plasma.data.slice(x="eta1", y="eta2", t=-1)
     fig = px.imshow(
@@ -2608,7 +2591,7 @@ try:
         import plotly  # noqa: F401
 
         fig = profile_plots.gantt(backend="plotly")
-        save_interactive(PlotResult(fig), "plotly_profile_gantt")
+        save_web_figure(PlotResult(fig), "plotly_profile_gantt")
     except ImportError:
         print("skipped plotly_profile_gantt.json (plotly unavailable)")
 except Exception as exc:  # pragma: no cover - optional, environment-dependent
@@ -2624,14 +2607,11 @@ plt.rcParams.update(_rc_before_profiling)
 try:
     import plotly  # noqa: F401
 
-    def save_plotly(result, filename):
-        save_interactive(result, filename)
-
-    save_plotly(
+    save_web_figure(
         field.plasma.plot.slice(x="eta1", y="eta2", t=-1, backend="plotly"),
         "plotly_view_slice",
     )
-    save_plotly(
+    save_web_figure(
         vector.plasma.plot.vector(
             x="eta1",
             y="eta2",
@@ -2642,11 +2622,11 @@ try:
         ),
         "plotly_vector",
     )
-    save_plotly(
+    save_web_figure(
         volume_data.plasma.plot.volume_slices(backend="plotly"),
         "plotly_volume_slices",
     )
-    save_plotly(
+    save_web_figure(
         energy.plasma.plot.timeseries(
             fit=(0.0, 2.0), title="Field energy growth", backend="plotly"
         ),
@@ -2657,36 +2637,36 @@ try:
         total.plasma.analysis.drift().plasma.plot.timeseries(
             logy=False, ax=composed[1]
         )
-    save_plotly(composed, "plotly_composed_energies")
-    save_plotly(
+    save_web_figure(composed, "plotly_composed_energies")
+    save_web_figure(
         run_a.plasma.plot.compare(run_b, mode="ratio", backend="plotly"),
         "plotly_compare",
     )
-    save_plotly(
+    save_web_figure(
         distribution.plasma.plot.slice(
             x="eta1", y="v1", t=-1, backend="plotly"
         ),
         "plotly_phase_space",
     )
-    save_plotly(
+    save_web_figure(
         marker_orbits.plasma.plot.trajectories(
             show_paths=True, backend="plotly"
         ),
         "plotly_trajectories",
     )
-    save_plotly(
+    save_web_figure(
         cloud.plasma.plot.scatter(
             x="x", y="y", color="density", backend="plotly"
         ),
         "plotly_scatter",
     )
-    save_plotly(
+    save_web_figure(
         well.plasma.plot.overlay_orbits(
             confined_orbits, x="eta1", y="eta2", backend="plotly"
         ),
         "plotly_overlay_orbits",
     )
-    save_plotly(
+    save_web_figure(
         dispersive_field.plasma.plot.dispersion(
             branches={"Bohm-Gross": bohm_gross},
             kmax=7,
@@ -2695,7 +2675,7 @@ try:
         ),
         "plotly_dispersion",
     )
-    save_plotly(
+    save_web_figure(
         light_spectrum.plasma.plot.dispersion(
             kmin=0,
             branches={"light, ω = k": lambda k: k},
@@ -2706,7 +2686,7 @@ try:
         ),
         "plotly_dispersion_fits",
     )
-    save_plotly(
+    save_web_figure(
         heat.plasma.plot.line_animation(
             reference={"exact": heat_kernel},
             alongside=[[peak_hd, exact_peak_hd]],
@@ -2715,12 +2695,12 @@ try:
         ),
         "plotly_line_animation_companions",
     )
-    save_plotly(
+    save_web_figure(
         orbits_gc.plasma.plot.animation(**orbit_movie, backend="plotly"),
         "plotly_orbits_animation",
     )
     # the Plotly guide
-    save_plotly(
+    save_web_figure(
         ring.plasma.plot.slice(
             coords="physical",
             plane="XY",
@@ -2731,7 +2711,7 @@ try:
         ),
         "plotly_ring_slice",
     )
-    save_plotly(
+    save_web_figure(
         ring.plasma.plot.animation(
             coords="physical",
             plane="XY",
@@ -2742,7 +2722,7 @@ try:
         ),
         "plotly_ring_animation",
     )
-    save_plotly(
+    save_web_figure(
         phi_tae.plasma.plot.power_spectrum(
             peaks=2,
             band=band_tae,
@@ -3143,7 +3123,7 @@ save(fig_df, "losses.png")
 try:
     import plotly  # noqa: F401
 
-    save_interactive(
+    save_web_figure(
         lines_fl.plasma.plot.poincare(backend="plotly"), "plotly_poincare"
     )
 except ImportError:
@@ -3192,7 +3172,7 @@ save(
 try:
     import plotly  # noqa: F401
 
-    save_interactive(
+    save_web_figure(
         divergence_ch.plasma.plot.scan(samples="seed").to_plotly(),
         "plotly_scan",
     )
@@ -3510,7 +3490,7 @@ save(
 try:
     import plotly  # noqa: F401
 
-    save_interactive(
+    save_web_figure(
         plot_quadtree(
             cells_qt, points=points_qt, target=(0.3, -0.3), backend="plotly"
         ),
@@ -3528,7 +3508,7 @@ try:
         np.clip(r @ points_qt * (1.0 + 0.4 * a / angle_qt[-1]), -0.99, 0.99)
         for r, a in zip(rotation_qt, angle_qt)
     ]
-    save_interactive(
+    save_web_figure(
         animate_quadtree(
             points=history_qt,
             point_color=charges_qt,
@@ -3605,16 +3585,16 @@ axes_amr = {"xlabel": "$x$ [mm]", "ylabel": "$y$ [mm]"}
 try:
     import plotly  # noqa: F401
 
-    save_interactive(
+    save_web_figure(
         plot_amr(cells_amr, **axes_amr, backend="plotly"), "plotly_amr_levels"
     )
-    save_interactive(
+    save_web_figure(
         plot_amr(
             cells_amr, color="rank", fill=True, **axes_amr, backend="plotly"
         ),
         "plotly_amr_ranks",
     )
-    save_interactive(
+    save_web_figure(
         plot_amr(
             cells_amr, density_amr, log=True, **axes_amr, backend="plotly"
         ),
@@ -3623,7 +3603,7 @@ try:
     grid_amr = amr_to_grid(cells_amr, density_amr)
     grid_amr.x.attrs.update(units="mm")
     grid_amr.y.attrs.update(units="mm")
-    save_interactive(
+    save_web_figure(
         grid_amr.plasma.plot.slice(
             x="x",
             y="y",
@@ -3637,7 +3617,7 @@ try:
     frames_amr = [
         blob_mesh((0.3 + 0.4 * s, 0.45 + 0.1 * s)) for s in times_amr
     ]
-    save_interactive(
+    save_web_figure(
         animate_amr(
             [c for c, _ in frames_amr],
             [n for _, n in frames_amr],
@@ -3666,7 +3646,7 @@ try:
     heat_l = xr.DataArray(
         np.exp(-((ahead_l / 0.06) ** 2)), axes_l, name="heat"
     )
-    save_interactive(
+    save_web_figure(
         ground_l.plasma.plot.animation(
             x="x",
             y="y",
@@ -3695,7 +3675,7 @@ try:
             np.sin(6 * np.log(r + 1e-9)), {"x": x, "y": y}, name="rings"
         )
 
-    save_interactive(
+    save_web_figure(
         rings_l(1.0).plasma.plot.zoom(
             (0.3, 0.2),
             200,
@@ -3753,7 +3733,7 @@ regions_ed = xr.DataArray(
 try:
     import plotly  # noqa: F401
 
-    save_interactive(
+    save_web_figure(
         eedf_ed.plasma.plot.energy_distribution(
             fit=("maxwellian", "generalized"),
             window=(0.5, 15.0),
@@ -3761,7 +3741,7 @@ try:
         ),
         "plotly_eedf",
     )
-    save_interactive(
+    save_web_figure(
         regions_ed.plasma.plot.energy_distribution(
             window=(0.5, 12.0), backend="plotly"
         ),
@@ -3806,7 +3786,7 @@ particles_bal = xr.DataArray(
 try:
     import plotly  # noqa: F401
 
-    save_interactive(
+    save_web_figure(
         log_bal.plasma.plot.energy_balance(
             energy="energy",
             sources="source",
@@ -3816,7 +3796,7 @@ try:
         ),
         "plotly_energy_balance",
     )
-    save_interactive(
+    save_web_figure(
         particles_bal.plasma.plot.load_balance(backend="plotly"),
         "plotly_load_balance",
     )
@@ -3843,7 +3823,7 @@ probe_pr = xr.DataArray(
 try:
     import plotly  # noqa: F401
 
-    save_interactive(
+    save_web_figure(
         probe_pr.plasma.plot.power_spectrum(
             window="hann",
             peaks=2,

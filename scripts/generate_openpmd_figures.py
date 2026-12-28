@@ -22,9 +22,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import plasma_plots  # noqa: E402
 
+from web_figures import save_web_figure  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
-PLOTLY_OUT = ROOT / "docs" / "public" / "plotly"
-PLOTLY_OUT.mkdir(parents=True, exist_ok=True)
 
 E = 1.602176634e-19
 C = 299_792_458.0
@@ -174,11 +174,6 @@ def write_series(path: Path) -> None:
             )  # fmt: skip
 
 
-def save_plotly(result, filename):
-    """A web figure and its posters for light and dark mode (kaleido)."""
-    print(f"wrote {result.save(PLOTLY_OUT / f'{filename}.plotly.json')}")
-
-
 def main() -> None:
     plasma_plots.set_backend("plotly")
     plasma_plots.set_math("latex")
@@ -187,13 +182,13 @@ def main() -> None:
         write_series(path)
         markers = plasma_plots.from_openpmd(path)
         print(markers)
-        save_plotly(
+        save_web_figure(
             markers.plasma.plot.phase_space(
                 x="x", v="px", species="species", t=-1
             ),
             "plotly_openpmd_phase_space",
         )
-        save_plotly(
+        save_web_figure(
             markers.sel(
                 marker=markers.species == "H-"
             ).plasma.plot.phase_space(
@@ -207,7 +202,9 @@ def main() -> None:
             "plotly_openpmd_histogram",
         )
         fields = plasma_plots.openpmd_meshes(path, iteration=0)
-        save_plotly(fields.rho.plasma.plot.slice(x="z"), "plotly_openpmd_rho")
+        save_web_figure(
+            fields.rho.plasma.plot.slice(x="z"), "plotly_openpmd_rho"
+        )
 
 
 if __name__ == "__main__":
