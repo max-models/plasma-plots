@@ -159,6 +159,11 @@ the field reaches only in some frames is hidden in the others. On a mapped grid,
 image of the mesh; `plasma_plots.plotly_backend.IMAGE_PIXELS = 600` (default 1200 along the
 longer side) makes those images, and the page, smaller.
 
+The values of the heatmaps of an animation are rounded to a thousandth of their
+range, finer than the colors, which makes a compressed page several times
+smaller. `plasma_plots.plotly_backend.FRAME_PRECISION = 0` keeps them as they
+are.
+
 Still, a long, finely resolved sweep makes a large page. Use
 `step` to keep every n-th frame, or `max_frames` for at most that many, evenly spaced (the first
 and the last included). If the first frame is still featureless, the image of an animation can

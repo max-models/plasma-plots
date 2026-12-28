@@ -56,6 +56,11 @@ PX_PER_PT = PX_PER_INCH / 72.0
 #: The longer side, in pixels, of the image a mesh on a mapped (curvilinear) grid is drawn as. Lower it
 #: for smaller pages, e.g. of long animations: ``plasma_plots.plotly_backend.IMAGE_PIXELS = 600``.
 IMAGE_PIXELS = 1200
+#: How exactly an animation keeps the values of its heatmaps, as a fraction of their range (or of the
+#: color range, if that is smaller). Rounded values compress several times better, so a page with an
+#: animation loads quickly; 1e-3 is finer than the colors and as fine as the numbers shown under the
+#: cursor. ``0`` keeps every value as it is.
+FRAME_PRECISION = 1e-3
 
 _default = "matplotlib"
 MATH_MODES = ("unicode", "latex")
@@ -1437,7 +1442,7 @@ class _FigureConverter:
         )
         self.data.append(trace)
 
-    def _hover_template(self, axes, coloraxis, value):
+    def _hover_template(self, axes, mappable, coloraxis, value):
         ax = axes.ax
         colorbar = next(
             (c for name, _, c, _ in self.coloraxes if name == coloraxis), None
@@ -1449,6 +1454,8 @@ class _FigureConverter:
                 if colorbar.orientation == "horizontal"
                 else colorbar.ax.get_ylabel()
             )
+        else:  # a layer without a colorbar
+            label = getattr(mappable, "_plasma_label", "")
         xlabel, ylabel = (
             _hover_label(ax.get_xlabel()) or "x",
             _hover_label(ax.get_ylabel()) or "y",
@@ -1519,7 +1526,7 @@ class _FigureConverter:
                 },
                 customdata=values[keep].astype(np.float32),
                 hovertemplate=self._hover_template(
-                    axes, coloraxis, value="%{customdata:.4g}"
+                    axes, mesh, coloraxis, value="%{customdata:.4g}"
                 ),
                 showlegend=False,
                 name="",
@@ -1560,7 +1567,7 @@ class _FigureConverter:
         X, Y = coordinates[..., 0], coordinates[..., 1]
         log = self._is_log(mesh)
         hover = self._hover_template(
-            axes, coloraxis, value="%{customdata:.4g}" if log else "%{z:.4g}"
+            axes, mesh, coloraxis, value="%{customdata:.4g}" if log else "%{z:.4g}"
         )
         if np.allclose(X, X[:, :1]) and np.allclose(
             Y, Y[:1, :]
@@ -1623,7 +1630,7 @@ class _FigureConverter:
             z=self._color_values(image, values),
             coloraxis=coloraxis,
             hovertemplate=self._hover_template(
-                axes, coloraxis, value="%{customdata:.4g}" if log else "%{z:.4g}"
+                axes, image, coloraxis, value="%{customdata:.4g}" if log else "%{z:.4g}"
             ),
             zsmooth=False,
             **self._refs(axes),
@@ -1791,6 +1798,7 @@ class _FigureConverter:
             colors = collection.get_colors()
             color = _rgba(colors[0]) if len(colors) else "black"
             width = float(np.atleast_1d(collection.get_linewidths())[0]) * PX_PER_PT
+            silent = not getattr(collection, "_plasma_hover", True)
             self.data.append(
                 dict(
                     type="scatter",
@@ -1798,6 +1806,7 @@ class _FigureConverter:
                     x=_nan_joined([s[:, 0] for s in segments]),
                     y=_nan_joined([s[:, 1] for s in segments]),
                     line={"color": color, "width": width},
+                    **({"hoverinfo": "skip"} if silent else {}),
                     **self._shown(axes, collection.get_label()),
                     **self._refs(axes),
                 )
@@ -2556,6 +2565,53 @@ def _constant_keys(frames):
     return constant
 
 
+def _round_digits(values, precision):
+    """Values rounded to a relative precision, to a few bits of each number."""
+    mantissa, exponent = np.frexp(values)
+    scale = 2.0 ** np.ceil(-np.log2(precision))
+    return np.ldexp(np.rint(mantissa * scale) / scale, exponent)
+
+
+def _compact(frames, layout):
+    """Round the heatmaps of an animation to ``FRAME_PRECISION`` and store them in single precision.
+
+    The values are rounded to multiples of a power of two, which leaves most bits of a number
+    zero: several times fewer bytes in a compressed page.
+    """
+    if not FRAME_PRECISION:
+        return
+    for j, trace in enumerate(frames[0]):
+        if trace.get("type") != "heatmap":
+            continue
+        axis = layout.get(trace.get("coloraxis"), {})
+        for key in ("z", "customdata"):
+            rows = [frame[j] for frame in frames if key in frame[j]]
+            arrays = {id(row[key]): np.asarray(row[key], dtype=float) for row in rows}
+            finite = [a[np.isfinite(a)] for a in arrays.values()]
+            low = min((a.min() for a in finite if a.size), default=0.0)
+            high = max((a.max() for a in finite if a.size), default=0.0)
+            largest = max(abs(low), abs(high))
+            if (
+                key == "customdata"
+            ):  # on a logarithmic scale: so many digits of each value
+                rounded = {
+                    i: _round_digits(a, FRAME_PRECISION) for i, a in arrays.items()
+                }
+            else:
+                span = high - low
+                if "cmin" in axis and "cmax" in axis:
+                    span = min(span, axis["cmax"] - axis["cmin"]) or span
+                # values that differ little from a large mean need double precision
+                if not span > 0 or FRAME_PRECISION * span < 2.0**-22 * largest:
+                    continue
+                step = 2.0 ** np.floor(np.log2(FRAME_PRECISION * span))
+                rounded = {i: np.rint(a / step) * step for i, a in arrays.items()}
+            if largest > np.finfo(np.float32).max:
+                continue
+            for row in rows:
+                row[key] = rounded[id(row[key])].astype(np.float32)
+
+
 def animation_to_plotly(
     animation,
     *,
@@ -2567,8 +2623,9 @@ def animation_to_plotly(
     """Convert a Matplotlib animation of the plotting functions into a Plotly figure with frames.
 
     Every frame is drawn by the animation's own update function and converted like a figure, so
-    the frames show exactly what the Matplotlib animation shows; a slider (and Play/Pause buttons)
-    steps through them.
+    the frames show what the Matplotlib animation shows; a slider (and Play/Pause buttons)
+    steps through them. The values of heatmaps are rounded to a thousandth of their range
+    (:data:`FRAME_PRECISION`), which makes the page several times smaller.
 
     Parameters
     ----------
@@ -2632,6 +2689,14 @@ def animation_to_plotly(
     )
     traces = _aligned(snapshots)  # one list per frame, the same traces in every one
     first = snapshots[0]
+    _compact(traces, first["layout"])
+    # axes whose limits change, e.g. a zoom
+    moving = [
+        key
+        for key, axis in first["layout"].items()
+        if re.fullmatch(r"[xy]axis\d*", key)
+        and any(s["layout"][key].get("range") != axis.get("range") for s in snapshots)
+    ]
     figure = go.Figure(data=traces[0], layout=first["layout"])
     # a frame names only what changes: traces that are the same in every frame (a static contour,
     # the domain's boundary, a fixed background) and the coordinates every frame shares (a mesh's
@@ -2652,9 +2717,17 @@ def animation_to_plotly(
             traces=changing,
             name=str(i),
             layout={
-                key: snapshot["layout"].get(key, [] if key != "title" else {"text": ""})
-                for key in _FRAME_LAYOUT
-                + tuple(k for k in snapshot["layout"] if k.startswith("coloraxis"))
+                **{
+                    key: snapshot["layout"].get(
+                        key, [] if key != "title" else {"text": ""}
+                    )
+                    for key in _FRAME_LAYOUT
+                    + tuple(k for k in snapshot["layout"] if k.startswith("coloraxis"))
+                },
+                **{
+                    key: {"range": snapshot["layout"][key].get("range")}
+                    for key in moving
+                },
             },
         )
         for i, (frame, snapshot) in enumerate(zip(traces, snapshots))
@@ -2686,11 +2759,12 @@ def animation_to_plotly(
             dict(
                 active=0,
                 steps=steps,
-                x=0.08 if play else 0.0,
-                len=0.92 if play else 1.0,
+                x=0.0,
+                len=1.0,
                 y=0,
                 yanchor="top",
-                pad={"t": 45 if play else 35},
+                # beside the buttons, which keep their width on a small figure
+                pad={"t": 45, "l": 110} if play else {"t": 35},
                 currentvalue={"prefix": prefix, "xanchor": "right"},
             )
         ],

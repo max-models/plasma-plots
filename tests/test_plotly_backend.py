@@ -1,5 +1,6 @@
 """backend="plotly": every Matplotlib accessor plot converts to Plotly, showing the same data."""
 
+import functools
 import inspect
 import re
 import warnings
@@ -169,7 +170,9 @@ def test_animation_frames_are_the_sweep_with_labeled_slider():
     ]
     for frame, index in zip(frames, (0, 2, 4)):
         expected = phi.isel(t=index, eta3=0).transpose("eta1", "eta2").values.T
-        np.testing.assert_allclose(np.asarray(frame.data[0].z), expected)
+        np.testing.assert_allclose(  # rounded, see FRAME_PRECISION
+            np.asarray(frame.data[0].z), expected, atol=1e-3 * np.ptp(phi.values)
+        )
     assert result.fig.layout.updatemenus[0].buttons[0].method == "animate"
 
 
@@ -382,7 +385,9 @@ def test_an_animation_keeps_at_most_max_frames_first_and_last_included():
     assert len(frames) == len(steps) == 3
     assert [step.label for step in steps] == [f"{v:.4g}" for v in f.t.values[[0, 3, 6]]]
     np.testing.assert_allclose(
-        np.asarray(frames[-1].data[0].z), f.isel(t=-1).transpose("v1", "eta1").values
+        np.asarray(frames[-1].data[0].z),
+        f.isel(t=-1).transpose("v1", "eta1").values,
+        atol=1e-3 * np.ptp(f.values),  # rounded, see FRAME_PRECISION
     )
     assert result.fig.layout.xaxis.title.text == "x"
     with pytest.raises(ValueError, match="max_frames"):
@@ -944,3 +949,87 @@ def test_an_rgb_image_is_reported():
     ax.imshow(np.zeros((2, 2, 3)))
     with pytest.warns(ConversionWarning, match="RGB"):
         to_plotly(fig)
+
+
+def test_a_layer_is_a_second_field_in_its_own_colors_over_every_frame():
+    blob = growing_blob()
+    hot = blob.where(blob > 0.3).rename("hot")
+    result = blob.plasma.plot.animation(
+        x="eta1",
+        y="eta2",
+        overlays={"layers": [{"data": hot, "cmap": "inferno", "colorbar": True}]},
+        backend="plotly",
+    )
+    ground, layer = result.fig.data[:2]
+    assert (ground.type, layer.type) == ("heatmap", "heatmap")
+    assert ground.coloraxis != layer.coloraxis
+    assert result.fig.layout[layer.coloraxis].showscale
+    assert "hot" in layer.hovertemplate
+    last = np.asarray(result.fig.frames[-1].data[1].z)
+    expected = hot.isel(t=-1).transpose("eta2", "eta1").values
+    np.testing.assert_allclose(last, expected, atol=2e-3)
+    assert np.isnan(last).any()  # the ground shows there
+
+
+def test_a_layer_keeps_its_own_grid_and_the_axes():
+    blob = growing_blob().isel(t=-1)
+    fine = blob.interp(eta1=np.linspace(0.4, 0.6, 50), eta2=np.linspace(0.4, 0.6, 50))
+    figure = blob.plasma.plot.slice(
+        x="eta1", y="eta2", overlays={"layers": fine}, backend="plotly"
+    ).fig
+    plain = blob.plasma.plot.slice(x="eta1", y="eta2", backend="plotly").fig
+    assert np.asarray(figure.data[1].z).shape == (50, 50)
+    assert figure.layout.xaxis.range == plain.layout.xaxis.range
+    with pytest.raises(ValueError, match="colour"):
+        blob.plasma.plot.slice(
+            x="eta1", y="eta2", overlays={"layers": {"data": fine, "colour": "r"}}
+        )
+
+
+def test_a_zoom_stores_the_field_once_and_moves_only_the_axes():
+    blob = growing_blob().isel(t=-1)
+    figure = blob.plasma.plot.zoom(
+        (0.25, 0.5), 100, frames=5, x="eta1", y="eta2", backend="plotly"
+    ).fig
+    assert len(figure.frames) == 5 and all(not frame.data for frame in figure.frames)
+    first, last = (figure.frames[i].layout.xaxis.range for i in (0, -1))
+    assert (last[1] - last[0]) * 100 == pytest.approx(first[1] - first[0])
+    place = [(0.25 - low) / (high - low) for low, high in (first, last)]
+    assert place[0] == pytest.approx(place[1])  # the point stays where it is
+    assert figure.layout.sliders[0].steps[-1].label == "100"
+    for point, factor in (((2.0, 0.5), 10), ((0.5, 0.5), 1)):
+        with pytest.raises(ValueError):
+            blob.plasma.plot.zoom(point, factor, x="eta1", y="eta2")
+
+
+def test_the_frames_are_rounded_to_a_thousandth_in_single_precision(monkeypatch):
+    blob = growing_blob()
+    draw = functools.partial(
+        blob.plasma.plot.animation, x="eta1", y="eta2", backend="plotly"
+    )
+    exact = blob.isel(t=-1).transpose("eta2", "eta1").values
+    z = np.asarray(draw().fig.frames[-1].data[0].z)
+    assert z.dtype == np.float32
+    assert 0 < np.abs(z - exact).max() <= 0.5e-3 * float(blob.max() - blob.min())
+    monkeypatch.setattr(plasma_plots.plotly_backend, "FRAME_PRECISION", 0)
+    np.testing.assert_array_equal(np.asarray(draw().fig.frames[-1].data[0].z), exact)
+
+
+def test_small_changes_on_a_large_mean_are_not_rounded_away():
+    blob = 1e6 + 1e-3 * growing_blob()
+    figure = blob.plasma.plot.animation(x="eta1", y="eta2", backend="plotly").fig
+    exact = blob.isel(t=-1).transpose("eta2", "eta1").values
+    np.testing.assert_array_equal(np.asarray(figure.frames[-1].data[0].z), exact)
+
+
+def test_named_cells_are_in_the_legend_and_leave_the_cursor_to_the_field():
+    blob = growing_blob()
+    boxes = [np.array([[0, 0, 0.5, 0.5], [0.5, 0, 1, 0.5 + 0.1 * i]]) for i in range(5)]
+    figure = blob.plasma.plot.animation(
+        x="eta1",
+        y="eta2",
+        overlays={"cells": boxes, "cell_label": "patches"},
+        backend="plotly",
+    ).fig
+    cells = next(trace for trace in figure.data if trace.name == "patches")
+    assert cells.showlegend and cells.hoverinfo == "skip"

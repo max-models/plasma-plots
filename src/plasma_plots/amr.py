@@ -425,7 +425,16 @@ def _key_map(key: str, values: np.ndarray, cmap=None):
     return colors, Normalize(low - 0.5, top + 0.5), ticks
 
 
-def draw_cells(ax, cells, *, color="w", linewidth: float = 0.6, cmap=None, alpha=None):
+def draw_cells(
+    ax,
+    cells,
+    *,
+    color="w",
+    linewidth: float = 0.6,
+    cmap=None,
+    alpha=None,
+    label: str | None = None,
+):
     """Draw the outlines of the leaves into an axes, in one color or by level, rank or count.
 
     Parameters
@@ -444,6 +453,8 @@ def draw_cells(ax, cells, *, color="w", linewidth: float = 0.6, cmap=None, alpha
         darkest fifth for levels and counts, categorical colors for ranks.
     alpha : float, optional
         The opacity of the outlines. Default: opaque.
+    label : str, optional
+        The name of the outlines in a legend. Default: none.
 
     Returns
     -------
@@ -463,8 +474,10 @@ def draw_cells(ax, cells, *, color="w", linewidth: float = 0.6, cmap=None, alpha
 
     cells = amr_cells(cells)
     outlines = LineCollection(
-        _outlines(cells), linewidths=linewidth, alpha=alpha, zorder=3
+        _outlines(cells), linewidths=linewidth, alpha=alpha, zorder=3, label=label
     )
+    # the values of the field below are what a reader wants under the cursor
+    outlines._plasma_hover = False
     if color in _KEYS:
         values = _key_values(cells, color)
         colors, norm, _ = _key_map(color, values, cmap)
