@@ -1083,3 +1083,7 @@ def test_named_cells_are_in_the_legend_and_leave_the_cursor_to_the_field():
     ).fig
     cells = next(trace for trace in figure.data if trace.name == "patches")
     assert cells.showlegend and cells.hoverinfo == "skip"
+    legend = figure.layout.legend  # above the field
+    assert (legend.y, legend.yanchor) == (1, "bottom")
+    # the color scale of all frames is in the figure only
+    assert all(frame.layout.coloraxis.cmin is None for frame in figure.frames)

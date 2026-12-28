@@ -1284,10 +1284,9 @@ class _FigureConverter:
             "borderwidth": 1,
             "font": {"size": 10},
         }
-        if getattr(owner.ax.get_legend(), "_plasma_above", False) and not self.native:
-            self.layout[name].update(
-                y=_clip(domain_y)[1], yanchor="bottom", borderwidth=0
-            )
+        if getattr(owner.ax.get_legend(), "_plasma_above", False):
+            top = 1 if self.native else _clip(domain_y)[1]
+            self.layout[name].update(y=top, yanchor="bottom", borderwidth=0)
             self.layout[name]["bgcolor"] = "rgba(255, 255, 255, 0)"
 
     def _shown(self, axes, label) -> dict:
@@ -2561,10 +2560,10 @@ def _same(a, b) -> bool:
     return a == b
 
 
-def _hide_unseen(frames, layouts, smallest=1 / 500):
+def _hide_unseen(frames, layouts, smallest=1 / 200):
     """Hide the heatmaps of a zoom that a frame does not show: a browser redraws every visible one.
 
-    Those are the ones behind a finer heatmap that fills the axes, and those smaller than a pixel
+    Those are the ones behind a finer heatmap that fills the axes, and those of a pixel or two
     (``smallest`` of the axes). The first one stays, for a reader who zooms out.
     """
     boxes = {}  # trace index -> its extent and whether it has no gaps
@@ -2766,6 +2765,17 @@ def animation_to_plotly(
         if re.fullmatch(r"[xy]axis\d*", key)
         and any(s["layout"][key].get("range") != axis.get("range") for s in snapshots)
     ]
+    # color scales that change, e.g. with limits of their own in every frame
+    scales = [
+        key
+        for key in {
+            k for s in snapshots for k in s["layout"] if k.startswith("coloraxis")
+        }
+        if not all(
+            _same(s["layout"].get(key, []), first["layout"].get(key, []))
+            for s in snapshots
+        )
+    ]
     figure = go.Figure(data=traces[0], layout=first["layout"])
     # a frame names only what changes: traces that are the same in every frame (a static contour,
     # the domain's boundary, a fixed background) and the coordinates every frame shares (a mesh's
@@ -2790,8 +2800,7 @@ def animation_to_plotly(
                     key: snapshot["layout"].get(
                         key, [] if key != "title" else {"text": ""}
                     )
-                    for key in _FRAME_LAYOUT
-                    + tuple(k for k in snapshot["layout"] if k.startswith("coloraxis"))
+                    for key in (*_FRAME_LAYOUT, *sorted(scales))
                 },
                 **{
                     key: {"range": snapshot["layout"][key].get("range")}
