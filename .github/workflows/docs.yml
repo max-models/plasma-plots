@@ -3,11 +3,13 @@ name: Docs
 on:
   push:
     branches: [devel]
-  # Pull requests build the site (and run the real-simulation tests) as a check;
-  # only pushes to devel deploy it.
+  # Pull requests build the site (and run the real-simulation tests) as a check; all other runs
+  # deploy it. Only the nightly run always draws all figures, see the job "plan".
   # any base: a stacked pull request targets the branch below it
   pull_request:
-  workflow_dispatch:
+  schedule:
+    - cron: "5 3 * * *"
+  workflow_dispatch: # draws all figures
 
 permissions:
   contents: read
@@ -19,20 +21,100 @@ concurrency:
   group: ${{ github.event_name == 'pull_request' && format('docs-{0}', github.ref) || 'pages' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # what the figure scripts write
+  FIGURES: |
+    docs/src/assets/figures/
+    docs/src/assets/gvec/
+    docs/src/assets/desc/
+    docs/src/assets/coils/
+    docs/public/figures/
+    docs/public/plotly/
+    docs/public/pyvista/
+
 jobs:
-  # The scripts that draw the figures, in groups of about two minutes, each on its own runner
-  # (they use all of its cores).
+  # Which figure scripts this run needs; the other figures are the ones kept from devel:
+  #   a pull request into devel     the scripts that it changes
+  #   a push to devel               none if the code and the scripts are those of kept figures,
+  #                                 else all
+  #   main, nightly and manual runs all
+  # Outside the container: a cache saved there is not found here, and the other way round.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      groups: ${{ steps.plan.outputs.groups }}
+      kept: ${{ steps.plan.outputs.kept }}
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # the merge commit of a pull request and its parents
+
+      - name: Name the figures of this source
+        id: key
+        env:
+          HASH: ${{ hashFiles('src/**', 'scripts/**', 'pyproject.toml', 'requirements-devel.txt', 'Makefile', '.github/workflows/docs.yml') }}
+        run: echo "key=figures-$HASH" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Get the figures kept from devel
+        id: cache
+        if: contains(fromJSON('["pull_request", "push"]'), github.event_name) && (github.base_ref || github.ref_name) != 'main'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.FIGURES }}
+          key: ${{ steps.key.outputs.key }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.key.outputs.key }}-
+            ${{ github.event_name == 'pull_request' && 'figures-' || '' }}
+
+      - name: Choose the scripts
+        id: plan
+        env:
+          KEPT: ${{ steps.cache.outputs.cache-matched-key }}
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import json, os, subprocess
+
+          # groups of about two minutes, each on its own runner (a script uses all of its cores)
+          groups = {
+              "general": ["generate_docs_figures", "generate_polar_figures", "generate_openpmd_figures"],
+              "coils": ["generate_coil_figures", "generate_gvec_figures"],
+              "desc": ["generate_desc_figures", "generate_real_example_figures"],
+          }
+          kept = bool(os.environ["KEPT"])
+          if kept:
+              changed = []
+              if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+                  changed = subprocess.run(
+                      ["git", "diff", "--name-only", "HEAD^1", "HEAD", "--", "scripts"],
+                      check=True, capture_output=True, text=True,
+                  ).stdout.split()
+              needed = {name.removeprefix("scripts/").removesuffix(".py") for name in changed}
+              if any(name.startswith("scripts/data/") for name in changed):
+                  needed |= set(groups["coils"])
+              groups = {name: [s for s in scripts if s in needed] for name, scripts in groups.items()}
+          run = [{"name": name, "targets": " ".join(scripts)} for name, scripts in groups.items() if scripts]
+          print("groups=" + json.dumps(run))
+          print("kept=" + json.dumps(kept))
+          PY
+
+      - name: Hand the kept figures to the build
+        if: steps.plan.outputs.kept == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kept-figures
+          # the first path fixes the root of the artifact at docs/
+          path: |
+            docs/package.json
+            ${{ env.FIGURES }}
+          retention-days: 1
   figures:
     name: figures (${{ matrix.name }})
+    needs: plan
+    if: needs.plan.outputs.groups != '[]'
     strategy:
       matrix:
-        include:
-          - name: general
-            targets: api_index generate_docs_figures generate_polar_figures generate_openpmd_figures
-          - name: coils
-            targets: generate_coil_figures generate_gvec_figures
-          - name: desc
-            targets: generate_desc_figures generate_real_example_figures
+        include: ${{ fromJSON(needs.plan.outputs.groups) }}
     runs-on: ubuntu-latest
     # Reuse compiled Struphy/GVEC, DESC, LaTeX and rendering dependencies.
     container:
@@ -78,16 +160,26 @@ jobs:
           # the first path fixes the root of the artifact at docs/
           path: |
             docs/package.json
-            docs/src/assets/figures/
-            docs/src/assets/gvec/
-            docs/src/assets/desc/
-            docs/src/assets/coils/
-            docs/public/figures/
-            docs/public/plotly/
-            docs/public/pyvista/
-            docs/public/llms-api.txt
+            ${{ env.FIGURES }}
           if-no-files-found: error
           retention-days: 1
+
+  # For the next runs. Only complete sets are kept: a run on devel draws all figures or none.
+  keep:
+    needs: [plan, figures]
+    if: github.ref_name == 'devel' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: figures-*
+          path: docs
+          merge-multiple: true
+
+      - uses: actions/cache/save@v4
+        with:
+          path: ${{ env.FIGURES }}
+          key: ${{ needs.plan.outputs.key }}-${{ github.run_id }}
 
   simulations:
     runs-on: ubuntu-latest
@@ -134,7 +226,8 @@ jobs:
         run: xvfb-run -a pytest -s -v --run-simulations tests/test_real_simulations.py
 
   build:
-    needs: figures
+    needs: [plan, figures]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.figures.result) }}
     runs-on: ubuntu-latest
     # Reuse compiled Struphy/GVEC, DESC, LaTeX and rendering dependencies.
     container:
@@ -171,7 +264,16 @@ jobs:
           python -m pip uninstall -y -r requirements-devel.txt
           python -m pip install -r requirements-devel.txt
 
-      - name: Get the figures
+      - name: Get the kept figures
+        if: needs.plan.outputs.kept == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: kept-figures
+          path: docs
+
+      # over the kept ones
+      - name: Get the figures of this run
+        if: needs.figures.result == 'success'
         uses: actions/download-artifact@v4
         with:
           pattern: figures-*
@@ -198,6 +300,9 @@ jobs:
       - name: Run gallery examples
         run: make gallery
 
+      - name: Write the API index
+        run: make api_index
+
       - name: Build site
         working-directory: docs
         run: npm run build
@@ -210,7 +315,8 @@ jobs:
 
   deploy:
     needs: [build, simulations]
-    if: github.event_name != 'pull_request'
+    # a condition of its own: a skipped job before the build would skip this one too
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.build.result == 'success' && needs.simulations.result == 'success' }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -231,16 +337,31 @@ jobs:
   # The one check that a PR into devel requires: it fails unless every job above passed.
   docs-ok:
     if: always()
-    needs: [figures, simulations, build, deploy]
+    needs: [plan, figures, keep, simulations, build, deploy]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
       - name: Check that every job passed
         env:
           RESULTS: ${{ toJSON(needs) }}
-          MAY_SKIP: "deploy"
+          # only a pull request may skip the deployment
+          MAY_SKIP: >-
+            keep
+            ${{ needs.plan.outputs.groups == '[]' && 'figures' || '' }}
+            ${{ github.event_name == 'pull_request' && 'deploy' || '' }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$RESULTS" | jq -e --arg skip "$MAY_SKIP" 'all(to_entries[];
             .value.result == "success"
             or (.value.result == "skipped" and (.key | IN($skip | split(" ")[]))))' > /dev/null
+
+  # An issue when the nightly build fails, closed when it passes again.
+  report:
+    if: always() && contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name)
+    needs: [plan, figures, keep, simulations, build, deploy]
+    permissions:
+      actions: read
+      issues: write
+    uses: max-models/template-python/.github/workflows/shared_failure_issue.yml@devel
+    with:
+      results: ${{ toJSON(needs) }}

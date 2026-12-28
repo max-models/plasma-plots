@@ -93,8 +93,10 @@ make docs-build                                   # figures + npm run build
   will fail to build without the referenced JSON, the same as the PyVista
   figures above.
 
-CI regenerates the figures on every push to `devel`, before deploying to
-GitHub Pages. It uses `ghcr.io/max-models/plasma-plots:devel` for the compiled
+CI draws all figures every night and on a push to `devel` that changes the code or the scripts,
+before deploying to GitHub Pages, and keeps them. A pull request into `devel` runs only the figure
+scripts it changes and takes the other figures from the last run on `devel`: when a change in
+`src/` affects a figure, run its script locally. CI uses `ghcr.io/max-models/plasma-plots:devel` for the compiled
 Struphy/GVEC runtime and plotting dependencies, then installs the current
 checkout and the remaining docs tools. Publish that image once before running
 the container-based docs workflow.
