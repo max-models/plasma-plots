@@ -98,7 +98,8 @@ def test_a_picture_is_the_field_without_its_axes():
     assert plt.get_fignums() == before
     height, width = first.shape[:2]
     assert width / height == pytest.approx(2, rel=0.02)  # no margin around the axes
-    row = height - 10  # the density is largest at y = 0, first on the left, then at x = 1
+    # the density is largest at y = 0, first on the left, then at x = 1
+    row = height - 10
     inside = slice(5, -5)
     assert np.argmax(first[row, inside, 0]) < 0.1 * width
     assert np.argmax(last[row, inside, 0]) == pytest.approx(width / 2, abs=0.1 * width)

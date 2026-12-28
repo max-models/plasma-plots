@@ -70,13 +70,6 @@ class Movie:
         self.frames: list[xr.Dataset] = []
         self.patches: list[np.ndarray] = []
 
-    def __len__(self) -> int:
-        return len(self.times)
-
-    def __repr__(self) -> str:
-        names = ", ".join(self.fields) or "all fields"
-        return f"Movie({names}: {len(self)} frames)"
-
     def add(self, time: float, mesh) -> None:
         """Add a frame.
 
@@ -225,3 +218,10 @@ class Movie:
         plot.fig.savefig(png, dpi=dpi, bbox_inches=frame)
         plt.close(plot.fig)
         return Image(png.getvalue())
+
+    def __len__(self) -> int:
+        return len(self.times)
+
+    def __repr__(self) -> str:
+        names = ", ".join(self.fields) or "all fields"
+        return f"Movie({names}: {len(self)} frames)"
