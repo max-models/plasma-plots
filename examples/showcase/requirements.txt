@@ -1,0 +1,18 @@
+# The codes of the showcase that cannot be installed next to Struphy, which caps cunumpy: the scripts
+# in beams/ and fluids/ run in an environment of their own (`make showcase_codes`).
+beamtracer @ git+https://github.com/max-models/beamtracer@devel
+cunumpy @ git+https://github.com/max-models/cunumpy@devel
+fluidplasma @ git+https://github.com/max-models/fluidplasma@devel
+freeofcharge @ git+https://github.com/max-models/freeofcharge@devel
+gasdynamics @ git+https://github.com/max-models/gasdynamics@devel
+globalplasma @ git+https://github.com/max-models/globalplasma@devel
+maxplotlibx @ git+https://github.com/max-models/maxplotlib@devel
+methodcard @ git+https://github.com/max-models/methodcard@devel
+mpiarray @ git+https://github.com/max-models/mpiarray@devel
+mpiparticles @ git+https://github.com/max-models/mpiparticles@devel
+patchwork-amr @ git+https://github.com/max-models/patchwork@devel
+plasma-data @ git+https://github.com/max-models/plasma-data@devel
+plasma-params @ git+https://github.com/max-models/plasma-params@devel
+plasmacoll @ git+https://github.com/max-models/plasmacoll@devel
+scope-profiler @ git+https://github.com/max-models/scope-profiler@devel
+simgeometry @ git+https://github.com/max-models/simgeometry@devel

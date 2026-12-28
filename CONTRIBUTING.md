@@ -62,6 +62,12 @@ The [Stellarator coils](https://max-models.github.io/plasma-plots/guides/coils/)
 written in the layout of the CoilStellaration dataset, so the build downloads nothing. It takes
 about half a minute.
 
+The films that open the front page are the scripts in `examples/showcase/` (`make showcase`), short
+runs of other codes: those in `struphy/` and `equilibria/` use Struphy, GVEC and DESC from the
+environment of plasma-plots, those in `beams/` and `fluids/` get one of their own from
+`examples/showcase/requirements.txt`, because Struphy caps cunumpy. The docs workflow runs a topic
+again when a pull request changes it; keep a script under a minute.
+
 Figures aren't checked into git, so generate them before building or
 running the site locally:
 

@@ -2,7 +2,7 @@
 FIGURE_SCRIPTS := api_index generate_docs_figures generate_desc_figures generate_coil_figures \
 	generate_gvec_figures generate_real_example_figures generate_polar_figures generate_openpmd_figures
 
-.PHONY: install test lint figures gallery docs-install docs-build docs-dev clean $(FIGURE_SCRIPTS)
+.PHONY: install test lint figures gallery showcase showcase_struphy showcase_codes docs-install docs-build docs-dev clean $(FIGURE_SCRIPTS)
 
 install:
 	uv sync --extra dev
@@ -27,17 +27,35 @@ $(FIGURE_SCRIPTS):
 
 # Runs the scripts in examples/ that changed (FORCE=1 reruns all) for the Gallery pages;
 # `starlight-gallery convert`, which writes the pages, runs as part of the docs build.
+GALLERY := npx starlight-gallery execute $(if $(FORCE),--force,)
+
 gallery:
-	cd docs && DOCS_PYTHON=$(shell command -v python3) npx starlight-gallery execute $(if $(FORCE),--force,)
+	cd docs && DOCS_PYTHON=$(shell command -v python3) $(GALLERY)
+
+# The runs of Struphy, GVEC, DESC and the other codes that open the front page
+showcase: showcase_struphy showcase_codes
+
+showcase_struphy:
+	cd docs && for topic in struphy equilibria; do \
+		DOCS_PYTHON=$(shell command -v python3) $(GALLERY) --source ../examples/showcase/$$topic || exit 1; \
+	done
+
+showcase_codes:
+	[ -d docs/.cache/codes ] || uv venv --python 3.12 docs/.cache/codes
+	UV_NO_SOURCES=true uv pip install --python docs/.cache/codes/bin/python -e ".[plotly]" pillow \
+		-r examples/showcase/requirements.txt
+	cd docs && for topic in beams fluids; do \
+		DOCS_PYTHON=$(CURDIR)/docs/.cache/codes/bin/python $(GALLERY) --source ../examples/showcase/$$topic || exit 1; \
+	done
 
 docs-install:
 	cd docs && npm ci
 
-docs-build: figures gallery
+docs-build: figures showcase gallery
 	cd docs && npm run build
 
 # the link check runs in docs-build only (and in CI), not on every reload
-docs-dev: figures gallery
+docs-dev: figures showcase gallery
 	cd docs && DOCS_VALIDATE_LINKS=false npm run dev
 
 clean:
