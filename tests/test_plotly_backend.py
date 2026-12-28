@@ -476,6 +476,22 @@ def growing_blob(nt=5):
     )
 
 
+@pytest.mark.parametrize("filled", [False, True])
+def test_long_contour_lines_keep_their_shape_on_a_small_domain(filled):
+    x, y = np.linspace(0, 1, 300), np.linspace(0, 1, 80)
+    ripple = 0.03 * np.sin(2 * np.pi * x)
+    fig, ax = plt.subplots()
+    draw = ax.contourf if filled else ax.contour
+    draw(x, y, y[:, None] - ripple, levels=[0.5, 0.8])
+    trace = to_plotly(fig).data[0]
+    line_x, line_y = np.asarray(trace.x, float), np.asarray(trace.y, float)
+    lower = (np.abs(line_y - 0.5) < 0.1) & (line_x > 0) & (line_x < 1)
+    assert lower.sum() > 200
+    np.testing.assert_allclose(
+        line_y[lower], 0.5 + 0.03 * np.sin(2 * np.pi * line_x[lower]), atol=1e-3
+    )
+
+
 def test_a_contour_level_the_field_reaches_only_later_is_hidden_until_then():
     blob = growing_blob()
     result = blob.plasma.plot.animation(

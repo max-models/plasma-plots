@@ -861,6 +861,17 @@ def _values(array):
     return np.ma.filled(np.ma.asarray(array, dtype=float), np.nan)
 
 
+def _polygons(path, closed_only):
+    """The lines or rings of a path with all their points.
+
+    Matplotlib leaves out points that are closer than 1/9 to a straight line, meant as pixels. Here
+    the units are those of the data, where 1/9 can be most of the plot.
+    """
+    path = path.deepcopy()
+    path.should_simplify = False
+    return path.to_polygons(closed_only=closed_only)
+
+
 def _nan_joined(pieces):
     """Concatenate 1-D arrays with NaN between them, so Plotly draws them as separate lines."""
     pieces = [np.asarray(p, dtype=float) for p in pieces if len(p)]
@@ -1658,7 +1669,7 @@ class _FigureConverter:
         for i, path in enumerate(contours.get_paths()):
             if not len(path.vertices):
                 continue
-            rings = path.to_polygons(closed_only=True)
+            rings = _polygons(path, closed_only=True)
             if not rings:
                 continue
             low, high = levels[i], levels[min(i + 1, len(levels) - 1)]
@@ -1693,7 +1704,7 @@ class _FigureConverter:
         for i, (level, path) in enumerate(zip(contours.levels, paths)):
             xs, ys = [], []
             if len(path.vertices):
-                for segment in path.to_polygons(closed_only=False):
+                for segment in _polygons(path, closed_only=False):
                     xs.append(segment[:, 0])
                     ys.append(segment[:, 1])
             color = _rgba(colors[i % len(colors)]) if len(colors) else "black"
