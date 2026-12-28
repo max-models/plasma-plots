@@ -1896,7 +1896,38 @@ OVERLAY_KEYS = {
     "cells",
     "cell_color",
     "cell_linewidth",
+    "cell_label",
+    "layers",
 }
+LAYER_KEYS = {"data", "cmap", "vmin", "vmax", "label", "colorbar"}
+
+
+def _layers(value) -> list[dict]:
+    """The ``layers`` overlay as a list of dicts with ``data``, ``cmap``, color limits, ``label``
+    and ``colorbar``; the limits are those of the whole field, every sweep value included."""
+    if value is None:
+        return []
+    layers = []
+    for layer in [value] if isinstance(value, (dict, xr.DataArray)) else value:
+        layer = {"data": layer} if isinstance(layer, xr.DataArray) else dict(layer)
+        unknown = set(layer) - LAYER_KEYS
+        if unknown or "data" not in layer:
+            raise ValueError(
+                f"a layer is a DataArray or a dict with 'data' and some of {sorted(LAYER_KEYS)}"
+                + (f"; unknown: {sorted(unknown)}" if unknown else "")
+            )
+        lo, hi = color_limits(layer["data"], symmetric=False, robust=False)
+        layers.append(
+            {
+                "data": layer["data"],
+                "cmap": layer.get("cmap") or PLOT_STYLE["image.cmap"],
+                "vmin": lo if layer.get("vmin") is None else layer["vmin"],
+                "vmax": hi if layer.get("vmax") is None else layer["vmax"],
+                "label": layer.get("label") or value_label(layer["data"]),
+                "colorbar": bool(layer.get("colorbar", False)),
+            }
+        )
+    return layers
 
 
 def _grid_edges(xg, yg):
@@ -2082,6 +2113,7 @@ class _SliceRenderer:
                 f"unknown overlays {sorted(unknown)}; expected some of {sorted(OVERLAY_KEYS)}"
             )
         self.overlays = dict(overlays or {})
+        self.layers = _layers(self.overlays.get("layers"))
         self._lines = {}  # artists drawn on top per axes, removed on the next draw there
         self.view = View(
             x=view.x,
@@ -2174,9 +2206,59 @@ class _SliceRenderer:
             )
         return value[int(np.argmin(np.abs(times - here)))]
 
+    def _at_slice(self, other, data):
+        """Another field at the slice's sweep value and other selected coordinates (nearest)."""
+        sweep = self.view.sweep
+        if sweep in other.dims and sweep in data.coords and data[sweep].ndim == 0:
+            other = other.sel({sweep: float(data[sweep])}, method="nearest")
+        return _select(
+            other,
+            View(
+                select={
+                    k: float(v)
+                    for k, v in data.coords.items()
+                    if v.ndim == 0 and k in other.dims and k != sweep
+                }
+            ),
+        )
+
+    def _draw_layers(self, ax, data) -> list:
+        """The fields of the ``layers`` overlay, each a mesh of its own; the axes stay as they are."""
+        limits, meshes = (ax.get_xlim(), ax.get_ylim()), []
+        for layer in self.layers:
+            values, (xg, yg, _, _) = _slice_data(
+                self._at_slice(layer["data"], data), self.view
+            )
+            mesh = ax.pcolormesh(
+                xg,
+                yg,
+                np.ma.masked_invalid(np.asarray(values)),
+                shading="auto",
+                vmin=layer["vmin"],
+                vmax=layer["vmax"],
+                cmap=layer["cmap"],
+            )
+            mesh._plasma_label = layer["label"]  # for the values under the cursor
+            meshes.append(mesh)
+        if meshes:
+            ax.set(xlim=limits[0], ylim=limits[1])
+        return meshes
+
+    def add_layer_colorbars(self, fig, ax) -> None:
+        """A color bar for every layer that asks for one, next to the slice's own."""
+        from matplotlib.cm import ScalarMappable
+        from matplotlib.colors import Normalize
+
+        for layer in self.layers:
+            if layer["colorbar"]:
+                norm = Normalize(layer["vmin"], layer["vmax"])
+                fig.colorbar(
+                    ScalarMappable(norm, layer["cmap"]), ax=ax, label=layer["label"]
+                )
+
     def _draw_overlays(self, ax, data, xg, yg, selected=None):
-        """Contour lines of a second field, the grid's boundary and lines, fixed lines and points."""
-        overlays, artists = self.overlays, []
+        """Further fields, contour lines, the grid's boundary and lines, fixed lines and points."""
+        overlays, artists = self.overlays, self._draw_layers(ax, data)
         if overlays.get("coordinate_lines") and selected is not None:
             artists += _coordinate_lines(
                 ax,
@@ -2200,19 +2282,7 @@ class _SliceRenderer:
             )
         other = overlays.get("contours_of")
         if other is not None:
-            sweep = self.view.sweep
-            if sweep in other.dims and sweep in data.coords and data[sweep].ndim == 0:
-                other = other.sel({sweep: float(data[sweep])}, method="nearest")
-            other = _select(
-                other,
-                View(
-                    select={
-                        k: float(v)
-                        for k, v in data.coords.items()
-                        if v.ndim == 0 and k in other.dims and k != sweep
-                    }
-                ),
-            )
+            other = self._at_slice(other, data)
             values, (ox, oy, _, _) = _slice_data(other, self.view)
             levels = overlays.get("contour_levels", 10)
             contours = ax.contour(
@@ -2249,6 +2319,7 @@ class _SliceRenderer:
                     cells,
                     color=overlays.get("cell_color", "w"),
                     linewidth=overlays.get("cell_linewidth", 0.6),
+                    label=overlays.get("cell_label"),
                 )
             )
         if overlays.get("geometry") is not None:
@@ -2290,7 +2361,7 @@ class _SliceRenderer:
             min(limits[1][0], float(np.nanmin(yg))),
             max(limits[1][1], float(np.nanmax(yg))),
         )
-        if overlays.get("lines") or overlays.get("points"):
+        if any(overlays.get(key) for key in ("lines", "points", "cell_label")):
             ax.legend(fontsize="small")
         return artists
 
@@ -2469,7 +2540,13 @@ def plot_slice(
           nearest is drawn);
         - ``"cell_color"``: their color, or ``"level"``, ``"rank"`` or ``"count"`` (default
           white);
-        - ``"cell_linewidth"``: their width in points (default ``0.6``).
+        - ``"cell_linewidth"``: their width in points (default ``0.6``);
+        - ``"cell_label"``: their name in the legend, where a click hides them in the Plotly
+          version (default: not in the legend);
+        - ``"layers"``: further fields drawn over the slice in their own colors, e.g. flames over
+          a forest: a ``DataArray``, or a list of them or of dicts with ``data`` and optionally
+          ``cmap``, ``vmin``, ``vmax``, ``label`` and ``colorbar=True``. Where a layer is NaN, what
+          lies below shows; each may have a grid of its own, e.g. a finer one over a part.
 
         Lines, points and shapes do not widen the axes; lines and points are listed in a legend.
     xlabel : str, optional
@@ -2528,6 +2605,7 @@ def plot_slice(
         fig, ax = plt.subplots() if ax is None else (ax.figure, ax)
         mesh = renderer.draw(ax, renderer.data)
         fig.colorbar(renderer.shown(mesh), ax=ax, label=renderer.colorbar_label)
+        renderer.add_layer_colorbars(fig, ax)
         ax.set_title(renderer.title)
         _finish(fig, run_label=run_label if own_figure else "", tight=own_figure)
     return PlotResult(fig, ax, [mesh])
@@ -3081,7 +3159,13 @@ def plot_panels(
           nearest is drawn);
         - ``"cell_color"``: their color, or ``"level"``, ``"rank"`` or ``"count"`` (default
           white);
-        - ``"cell_linewidth"``: their width in points (default ``0.6``).
+        - ``"cell_linewidth"``: their width in points (default ``0.6``);
+        - ``"cell_label"``: their name in the legend, where a click hides them in the Plotly
+          version (default: not in the legend);
+        - ``"layers"``: further fields drawn over the slice in their own colors, e.g. flames over
+          a forest: a ``DataArray``, or a list of them or of dicts with ``data`` and optionally
+          ``cmap``, ``vmin``, ``vmax``, ``label`` and ``colorbar=True``. Where a layer is NaN, what
+          lies below shows; each may have a grid of its own, e.g. a finer one over a part.
 
         Lines, points and shapes do not widen the axes; lines and points are listed in a legend.
     xlabel : str, optional
@@ -3248,7 +3332,13 @@ class InteractiveSliceViewer:
           nearest is drawn);
         - ``"cell_color"``: their color, or ``"level"``, ``"rank"`` or ``"count"`` (default
           white);
-        - ``"cell_linewidth"``: their width in points (default ``0.6``).
+        - ``"cell_linewidth"``: their width in points (default ``0.6``);
+        - ``"cell_label"``: their name in the legend, where a click hides them in the Plotly
+          version (default: not in the legend);
+        - ``"layers"``: further fields drawn over the slice in their own colors, e.g. flames over
+          a forest: a ``DataArray``, or a list of them or of dicts with ``data`` and optionally
+          ``cmap``, ``vmin``, ``vmax``, ``label`` and ``colorbar=True``. Where a layer is NaN, what
+          lies below shows; each may have a grid of its own, e.g. a finer one over a part.
 
         Lines, points and shapes do not widen the axes; lines and points are listed in a legend.
     xlabel : str, optional
@@ -3503,7 +3593,13 @@ def animate_slices(
           nearest is drawn);
         - ``"cell_color"``: their color, or ``"level"``, ``"rank"`` or ``"count"`` (default
           white);
-        - ``"cell_linewidth"``: their width in points (default ``0.6``).
+        - ``"cell_linewidth"``: their width in points (default ``0.6``);
+        - ``"cell_label"``: their name in the legend, where a click hides them in the Plotly
+          version (default: not in the legend);
+        - ``"layers"``: further fields drawn over the slice in their own colors, e.g. flames over
+          a forest: a ``DataArray``, or a list of them or of dicts with ``data`` and optionally
+          ``cmap``, ``vmin``, ``vmax``, ``label`` and ``colorbar=True``. Where a layer is NaN, what
+          lies below shows; each may have a grid of its own, e.g. a finer one over a part.
 
         Lines, points and shapes do not widen the axes; lines and points are listed in a legend.
     xlabel : str, optional
@@ -3563,6 +3659,7 @@ def animate_slices(
         colorbar = fig.colorbar(
             renderer.shown(mesh), ax=ax, label=renderer.colorbar_label
         )
+        renderer.add_layer_colorbars(fig, ax)
         _finish(fig, run_label=shared_run_label(data))
 
     def update(index):
@@ -3575,6 +3672,109 @@ def animate_slices(
 
     animation = FuncAnimation(fig, update, frames=frames, interval=interval, blit=False)
     _label_frames(animation, sweep, renderer.data[sweep].values[list(frames)])
+    _detach_figure(fig)
+    return animation
+
+
+@rank_zero
+def animate_zoom(
+    data: xr.DataArray,
+    point,
+    factor: float,
+    *,
+    frames: int = 60,
+    interval: int = 100,
+    view=None,
+    title=None,
+    **options,
+):
+    """Zoom into a point of a slice, by the same factor from each frame to the next.
+
+    The point keeps its place in the picture, so the view never leaves the data. Finer data
+    around the point (e.g. the levels of a refined mesh) go into the ``layers`` overlay, from
+    coarse to fine. In the Plotly version the fields are stored once, whatever the number of
+    frames.
+
+    Parameters
+    ----------
+    data : xarray.DataArray
+        The field, two-dimensional after the selection of ``view``.
+    point : tuple of float
+        The point ``(x, y)`` to zoom into, in the coordinates drawn.
+    factor : float
+        The magnification of the last frame, larger than 1.
+    frames : int, optional
+        The number of frames, two or more. Default: ``60``.
+    interval : int, optional
+        The delay between frames, in milliseconds. Default: ``100``.
+    view : View, optional
+        Which dimensions to select, which two to draw and in which coordinates (see
+        :class:`View`). Default: ``View()``.
+    title : str, optional
+        The title, followed in each frame by the magnification. Default: the array's label.
+    **options
+        Rendering options as in :func:`plot_slice`: ``vmin``, ``vmax``, ``cmap``,
+        ``equal_aspect``, ``symmetric``, ``robust``, ``levels``, ``fill``, ``overlays``,
+        ``xlabel``, ``ylabel``, ``colorbar_label``.
+
+    Returns
+    -------
+    matplotlib.animation.FuncAnimation
+        The animation.
+
+    Raises
+    ------
+    ValueError
+        If the point is outside the data, ``factor`` is not larger than 1 or there are fewer
+        than two frames.
+
+    See Also
+    --------
+    animate_slices : A field that changes over a sweep.
+
+    Examples
+    --------
+    >>> animation = animate_zoom(phi.isel(t=-1), (0.3, 0.5), factor=100)
+    >>> animation = animate_zoom(
+    ...     coarse, (0.3, 0.5), factor=100, overlays={"layers": [fine]}
+    ... )
+    """
+    from matplotlib.animation import FuncAnimation
+
+    if not factor > 1:
+        raise ValueError("factor must be larger than 1")
+    if not isinstance(frames, (int, np.integer)) or frames < 2:
+        raise ValueError("frames must be an integer of 2 or more")
+    renderer = _SliceRenderer(data, view or View(), title=title, **options)
+    with _plot_style():
+        fig, ax = plt.subplots()
+        mesh = renderer.draw(ax, renderer.data)
+        fig.colorbar(renderer.shown(mesh), ax=ax, label=renderer.colorbar_label)
+        renderer.add_layer_colorbars(fig, ax)
+        _finish(fig, run_label=shared_run_label(data))
+    extents = ax.get_xlim(), ax.get_ylim()
+    for value, (low, high) in zip(point, extents):
+        if not low <= value <= high:
+            plt.close(fig)
+            raise ValueError(f"the point {tuple(point)} is outside the data")
+    zooms = np.geomspace(1.0, float(factor), int(frames))
+
+    def update(index):
+        limits = [
+            (
+                value - (value - low) / zooms[index],
+                value + (high - value) / zooms[index],
+            )
+            for value, (low, high) in zip(point, extents)
+        ]
+        ax.set(xlim=limits[0], ylim=limits[1])
+        ax.set_title(f"{renderer.title}, magnified {zooms[index]:.3g} times")
+        return (mesh,)
+
+    animation = FuncAnimation(
+        fig, update, frames=range(int(frames)), interval=interval, blit=False
+    )
+    _label_frames(animation, "magnification", zooms)
     _detach_figure(fig)
     return animation
 
@@ -3806,7 +4006,13 @@ def save_frames(
           nearest is drawn);
         - ``"cell_color"``: their color, or ``"level"``, ``"rank"`` or ``"count"`` (default
           white);
-        - ``"cell_linewidth"``: their width in points (default ``0.6``).
+        - ``"cell_linewidth"``: their width in points (default ``0.6``);
+        - ``"cell_label"``: their name in the legend, where a click hides them in the Plotly
+          version (default: not in the legend);
+        - ``"layers"``: further fields drawn over the slice in their own colors, e.g. flames over
+          a forest: a ``DataArray``, or a list of them or of dicts with ``data`` and optionally
+          ``cmap``, ``vmin``, ``vmax``, ``label`` and ``colorbar=True``. Where a layer is NaN, what
+          lies below shows; each may have a grid of its own, e.g. a finer one over a part.
 
         Lines, points and shapes do not widen the axes; lines and points are listed in a legend.
     xlabel : str, optional

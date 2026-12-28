@@ -1810,7 +1810,10 @@ class ArrayPlots(_ArrayAccessor):
             :mod:`plasma_plots.geometry`); ``cells`` outlines the leaves of a refined mesh
             (anything :func:`~plasma_plots.amr.amr_cells` takes; for a sweep one mesh per value,
             or a dict of sweep values to meshes) in ``cell_color`` (a color, or ``"level"``,
-            ``"rank"`` or ``"count"``) and ``cell_linewidth``.
+            ``"rank"`` or ``"count"``) and ``cell_linewidth``, with ``cell_label`` in the legend;
+            ``layers`` draws further fields over the slice in their own colors (a ``DataArray``,
+            or a list of them or of dicts with ``data``, ``cmap``, ``vmin``, ``vmax``, ``label``
+            and ``colorbar=True``), e.g. flames over a forest: NaN shows what lies below.
         xlabel : str, optional
             The horizontal axis label. Default: the coordinate's name and units.
         ylabel : str, optional
@@ -2402,6 +2405,106 @@ class ArrayPlots(_ArrayAccessor):
             **selection,
         ).animation(
             interval=interval, step=step, max_frames=max_frames, alongside=alongside
+        )
+
+    @with_backend
+    def zoom(
+        self,
+        point,
+        factor: float,
+        *,
+        frames: int = 60,
+        interval: int = 100,
+        x: str | None = None,
+        y: str | None = None,
+        coords: Coordinates = "logical",
+        plane: Plane = "XY",
+        vmin=None,
+        vmax=None,
+        cmap: str | None = None,
+        equal_aspect: bool | None = None,
+        title: str | None = None,
+        symmetric: bool = False,
+        robust: bool = False,
+        levels=None,
+        fill: bool = True,
+        overlays: dict | None = None,
+        xlabel: str | None = None,
+        ylabel: str | None = None,
+        colorbar_label: str | None = None,
+        backend: Backend | None = None,
+        **selection,
+    ):
+        """Zoom into a point of one slice, by the same factor from each frame to the next.
+
+        See :meth:`view` for the options that are not listed here.
+
+        Parameters
+        ----------
+        x, y : str, optional
+            The dimensions along the axes (logical coordinates). Default: the two remaining
+            dimensions.
+        coords : {"logical", "physical"}, optional
+            Draw over the logical coordinates, or over the mapped physical coordinates.
+            Default: ``"logical"``.
+        plane : {"XY", "XZ", "YZ", "RZ", "X1X2"}, optional
+            The physical plane, with ``coords="physical"``. Default: ``"XY"``.
+        point : tuple of float
+            The point ``(x, y)`` to zoom into, in the coordinates drawn. It keeps its place in
+            the picture.
+        factor : float
+            The magnification of the last frame.
+        frames : int, optional
+            The number of frames. Default: 60.
+        interval : int, optional
+            The delay between frames, in milliseconds. Default: 100.
+        **selection
+            Every other dimension: an integer is a position, a float the nearest coordinate
+            value.
+        backend : {"matplotlib", "plotly"}, optional
+            Draw with Matplotlib, or as an interactive Plotly figure with a slider (in
+            ``result.fig``; needs plotly, see :mod:`plasma_plots.plotly_backend`). Default: the
+            one set with :func:`plasma_plots.set_backend`, ``"matplotlib"`` unless changed.
+
+        Returns
+        -------
+        matplotlib.animation.FuncAnimation or PlotResult
+            The animation; with ``backend="plotly"`` a result whose Plotly figure has a slider
+            and Play/Pause buttons and holds the fields once, not once per frame.
+
+        See Also
+        --------
+        plasma_plots.plotting.animate_zoom : The function behind this method.
+        ArrayPlots.animation : The slice over a sweep.
+
+        Examples
+        --------
+        >>> phi.plasma.plot.zoom((0.3, 0.5), 100, x="x", y="y", t=-1)
+        >>> coarse.plasma.plot.zoom((0.3, 0.5), 100, overlays={"layers": [fine]})
+        """
+        from .plotting import _select, animate_zoom
+
+        view = self._view(x, y, "t", coords, plane, selection)
+        return animate_zoom(
+            _select(self._array, view),
+            point,
+            factor,
+            frames=frames,
+            interval=interval,
+            view=self._view(x, y, "t", coords, plane, {}),
+            vmin=vmin,
+            vmax=vmax,
+            cmap=cmap,
+            equal_aspect=equal_aspect,
+            title=title,
+            symmetric=symmetric,
+            robust=robust,
+            levels=levels,
+            fill=fill,
+            overlays=overlays,
+            xlabel=xlabel,
+            ylabel=ylabel,
+            colorbar_label=colorbar_label,
         )
 
     def frames(

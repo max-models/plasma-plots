@@ -269,6 +269,8 @@ n.plasma.plot.animation(coords="physical", plane="XY", eta3=0, levels=[0.2])
 | `grid_lines=n` | every n-th grid line, to show the mesh or the mapping |
 | `lines` | labels to `(x, y)` pairs or functions `y(x)`, e.g. characteristics on a space-time map |
 | `points` | labels to `(x, y)`, e.g. O- and X-points |
+| `cells` | the outlines of a [refined mesh](/plasma-plots/guides/amr/), one mesh per frame of an animation; with `cell_color`, `cell_linewidth` and `cell_label` (a name in the legend, where a click hides them) |
+| `layers` | further fields in their own colors, see [below](#layers) |
 
 Lines and points are white by default, for dark colormaps; set `line_color` and
 `point_color` otherwise. In an animation, a `contours_of` field with a `t`
@@ -452,6 +454,48 @@ plasma_plots.plot_domain(
 
 A new figure is as wide as `figsize` (or Matplotlib's default, wider when the views need it) and
 as high as its content, so the text has the size of the document around it.
+
+### Layers
+
+`layers` draws further fields over a slice, each in its own colors: flames over a
+forest, a hot spot over the density. What is NaN in a layer shows the field
+below it. A layer is a `DataArray`, or a dict with `data` and optionally `cmap`,
+`vmin`, `vmax`, `label` and `colorbar=True`. In an animation, a layer with the
+sweep dimension follows the frames.
+
+```python
+ground.plasma.plot.animation(
+    x="x",
+    y="y",
+    cmap="YlGn",
+    overlays={
+        "layers": [
+            {
+                "data": heat.where(heat > 0.3),
+                "cmap": "inferno",
+                "colorbar": True,
+            }
+        ]
+    },
+)
+```
+
+<PlotlyFigure src="/plotly/plotly_layers.plotly.json" poster="/plotly/plotly_layers.png" posterDark="/plotly/plotly_layers.dark.png" />
+
+### Zoom
+
+`zoom` runs into a point of a slice, by the same factor from each frame to the
+next. A layer may have a grid of its own, so finer data around the point go into
+`layers`, from coarse to fine. With `backend="plotly"` the page holds the fields
+once and each frame only moves the axes.
+
+```python
+coarse.plasma.plot.zoom(
+    (0.3, 0.2), 200, x="x", y="y", overlays={"layers": [finer, finest]}
+)
+```
+
+<PlotlyFigure src="/plotly/plotly_zoom.plotly.json" poster="/plotly/plotly_zoom.png" posterDark="/plotly/plotly_zoom.dark.png" />
 
 ### Several fields side by side
 

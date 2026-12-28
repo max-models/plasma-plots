@@ -3649,6 +3649,65 @@ try:
         ),
         "plotly_amr_movie",
     )
+
+    # a front of heat that burns the ground it crosses, and a zoom into finer and finer grids
+    grid_l = np.linspace(-1.0, 1.0, 96)
+    x_l, y_l = np.meshgrid(grid_l, grid_l, indexing="ij")
+    times_l = np.linspace(0.0, 1.0, 16)
+    radius_l = np.hypot(x_l + 0.3, y_l + 0.2) * (
+        1 + 0.2 * np.sin(5 * y_l + 3 * x_l)
+    )
+    ahead_l = radius_l[None] - 1.2 * times_l[:, None, None]
+    axes_l = {"t": times_l, "x": grid_l, "y": grid_l}
+    trees_l = 0.6 + 0.3 * np.sin(9 * x_l) * np.cos(7 * y_l)
+    ground_l = xr.DataArray(
+        trees_l * np.where(ahead_l > 0, 1.0, 0.1), axes_l, name="ground"
+    )
+    heat_l = xr.DataArray(
+        np.exp(-((ahead_l / 0.06) ** 2)), axes_l, name="heat"
+    )
+    save_interactive(
+        ground_l.plasma.plot.animation(
+            x="x",
+            y="y",
+            equal_aspect=True,
+            cmap="YlGn",
+            overlays={
+                "layers": [
+                    {
+                        "data": heat_l.where(heat_l > 0.3),
+                        "cmap": "inferno",
+                        "colorbar": True,
+                    }
+                ]
+            },
+            backend="plotly",
+        ),
+        "plotly_layers",
+    )
+
+    def rings_l(width):
+        x, y = 0.3 + width * grid_l, 0.2 + width * grid_l
+        if width == 1.0:
+            x = y = grid_l
+        r = np.hypot(x[:, None] - 0.3, y[None] - 0.2)
+        return xr.DataArray(
+            np.sin(6 * np.log(r + 1e-9)), {"x": x, "y": y}, name="rings"
+        )
+
+    save_interactive(
+        rings_l(1.0).plasma.plot.zoom(
+            (0.3, 0.2),
+            200,
+            frames=40,
+            x="x",
+            y="y",
+            equal_aspect=True,
+            overlays={"layers": [rings_l(4.0**-k) for k in range(1, 5)]},
+            backend="plotly",
+        ),
+        "plotly_zoom",
+    )
 except ImportError:
     print("skipped plotly_amr_*.json (plotly unavailable)")
 
