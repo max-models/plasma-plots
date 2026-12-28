@@ -20,7 +20,76 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
+  # The scripts that draw the figures, in groups of about two minutes, each on its own runner
+  # (they use all of its cores).
+  figures:
+    name: figures (${{ matrix.name }})
+    strategy:
+      matrix:
+        include:
+          - name: general
+            targets: api_index generate_docs_figures generate_polar_figures generate_openpmd_figures
+          - name: coils
+            targets: generate_coil_figures generate_gvec_figures
+          - name: desc
+            targets: generate_desc_figures generate_real_example_figures
+    runs-on: ubuntu-latest
+    # Reuse compiled Struphy/GVEC, DESC, LaTeX and rendering dependencies.
+    container:
+      image: ghcr.io/max-models/plasma-plots:devel
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+      options: --init
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # Use this checkout's code without resolving or replacing image dependencies.
+      - name: Install current plasma-plots source
+        run: python -m pip install --no-deps -e .
+
+      # scope-profiler[pproc] pins an older maxplotlib than our TikZ backend.
+      # Install its remaining tools directly, retaining the image's maxplotlib.
+      # The image already supplies scope-profiler, Jupyter, Matplotlib and Plotly.
+      - name: Install docs-only profiling and interactive rendering tools
+        run: |
+          python -m pip install flameprof pyarrow pyvis snakeviz textual
+          # VTK 9.7 needs newer trame-vtk; this overrides Struphy's older pin
+          # only for the docs' interactive PyVista exports.
+          python -m pip install trame-pyvista nest-asyncio2 "trame-vtk>=2.11.15,<2.11.17"
+
+      # Off main, the devel branches of the max-models dependencies replace the image's PyPI
+      # versions; PRs to main use the image as it is.
+      - name: Install the devel branches of the max-models dependencies
+        if: (github.base_ref || github.ref_name) != 'main'
+        run: |
+          python -m pip uninstall -y -r requirements-devel.txt
+          python -m pip install -r requirements-devel.txt
+
+      - name: Generate the figures
+        run: xvfb-run -a make ${{ matrix.targets }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: figures-${{ matrix.name }}
+          # the first path fixes the root of the artifact at docs/
+          path: |
+            docs/package.json
+            docs/src/assets/figures/
+            docs/src/assets/gvec/
+            docs/src/assets/desc/
+            docs/src/assets/coils/
+            docs/public/figures/
+            docs/public/plotly/
+            docs/public/pyvista/
+            docs/public/llms-api.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  simulations:
     runs-on: ubuntu-latest
     # Reuse compiled Struphy/GVEC, DESC, LaTeX and rendering dependencies.
     container:
@@ -64,8 +133,50 @@ jobs:
       - name: Run real-simulation tests
         run: xvfb-run -a pytest -s -v --run-simulations tests/test_real_simulations.py
 
-      - name: Generate example figures
-        run: xvfb-run -a make -j4 --output-sync=target figures
+  build:
+    needs: figures
+    runs-on: ubuntu-latest
+    # Reuse compiled Struphy/GVEC, DESC, LaTeX and rendering dependencies.
+    container:
+      image: ghcr.io/max-models/plasma-plots:devel
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+      options: --init
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # Use this checkout's code without resolving or replacing image dependencies.
+      - name: Install current plasma-plots source
+        run: python -m pip install --no-deps -e .
+
+      # scope-profiler[pproc] pins an older maxplotlib than our TikZ backend.
+      # Install its remaining tools directly, retaining the image's maxplotlib.
+      # The image already supplies scope-profiler, Jupyter, Matplotlib and Plotly.
+      - name: Install docs-only profiling and interactive rendering tools
+        run: |
+          python -m pip install flameprof pyarrow pyvis snakeviz textual
+          # VTK 9.7 needs newer trame-vtk; this overrides Struphy's older pin
+          # only for the docs' interactive PyVista exports.
+          python -m pip install trame-pyvista nest-asyncio2 "trame-vtk>=2.11.15,<2.11.17"
+
+      # Off main, the devel branches of the max-models dependencies replace the image's PyPI
+      # versions; PRs to main use the image as it is.
+      - name: Install the devel branches of the max-models dependencies
+        if: (github.base_ref || github.ref_name) != 'main'
+        run: |
+          python -m pip uninstall -y -r requirements-devel.txt
+          python -m pip install -r requirements-devel.txt
+
+      - name: Get the figures
+        uses: actions/download-artifact@v4
+        with:
+          pattern: figures-*
+          path: docs
+          merge-multiple: true
 
       - uses: actions/setup-node@v4
         with:
@@ -98,7 +209,7 @@ jobs:
           path: docs/dist
 
   deploy:
-    needs: build
+    needs: [build, simulations]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment:
@@ -120,7 +231,7 @@ jobs:
   # The one check that a PR into devel requires: it fails unless every job above passed.
   docs-ok:
     if: always()
-    needs: [build, deploy]
+    needs: [figures, simulations, build, deploy]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
