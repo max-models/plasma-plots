@@ -487,7 +487,7 @@ ground.plasma.plot.animation(
 `zoom` runs into a point of a slice, by the same factor from each frame to the
 next. A layer may have a grid of its own, so finer data around the point go into
 `layers`, from coarse to fine. With `backend="plotly"` the page holds the fields
-once and each frame only moves the axes.
+once, and each frame only moves the axes and hides the layers one cannot see.
 
 ```python
 coarse.plasma.plot.zoom(
