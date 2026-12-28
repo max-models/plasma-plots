@@ -203,6 +203,7 @@ def test_no_faster_mode_is_missed():
 MANY = {"density": cosine(0.3), "ion_temperature": cosine(0.7), "length": LENGTH}
 
 
+@pytest.mark.slow
 def test_every_growing_mode_and_its_partner_are_found():
     modes = slab_modes(KY, 0.002, points=64, **MANY)
     omega = np.array([mode.omega for mode in modes if mode.growth_rate > 0])
@@ -222,6 +223,7 @@ def test_every_growing_mode_and_its_partner_are_found():
         assert np.abs(rest).max() < 1e-8 * np.abs(problem.right).max()
 
 
+@pytest.mark.slow
 def test_the_fastest_mode_does_not_depend_on_the_grid():
     """A case whose default starts led to another mode on every grid."""
     length = 13.5872
@@ -258,6 +260,7 @@ def test_a_pair_that_grows_slowly_is_found_on_every_grid(points):
     "points, ion_temperature, k_parallel",
     [(200, 0.03, 1e-4), (200, 0.01, 3e-4)],
 )
+@pytest.mark.slow
 def test_undamped_waves_are_not_counted_as_growing(
     recwarn, points, ion_temperature, k_parallel
 ):
@@ -361,6 +364,7 @@ def test_without_gradients_every_mode_is_damped():
 
 
 @pytest.mark.parametrize("electron_temperature", [1.0, 1.7])
+@pytest.mark.slow
 def test_cold_ions_give_the_drift_wave(electron_temperature):
     scale, kx = 50.0, np.pi / 10.0
     modes = slab_modes(

@@ -7,7 +7,7 @@ Fortran/C compiler, MPI and netCDF system libraries:
 
 ```bash
 uv sync --extra dev --extra profiling
-uv run pytest
+uv run pytest -n auto                              # all tests; add -m "not slow" for those of a pull request
 uv run ruff check src tests scripts
 ```
 
@@ -70,7 +70,7 @@ struphy compile -y                                # only needed for generate_rea
 uv pip install gvec                               # only needed for generate_gvec_figures.py
 uv pip install desc-opt                           # only needed for generate_desc_figures.py (and tests/test_desc.py)
 uv pip install -e ".[pyvista,profiling]" plotly   # see below for why these extras
-make figures                                      # runs the scripts, renders docs/src/assets/figures/ and docs/public/plotly/
+make -j4 figures                                  # runs the scripts, four at a time; renders docs/src/assets/figures/ and docs/public/plotly/
 make docs-dev                                     # figures + npm run dev
 make docs-build                                   # figures + npm run build
 ```

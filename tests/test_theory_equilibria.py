@@ -251,6 +251,7 @@ def test_solovev_force_balance_and_divergence(shape):
 
 
 @pytest.mark.parametrize("shape", SHAPES[:3])
+@pytest.mark.slow
 def test_solovev_safety_factor_axis_matches_a_traced_field_line(shape):
     psi0, r0, b0 = 0.1, 1.0, 1.0
     ax = solovev_axis(*shape)

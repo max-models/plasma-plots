@@ -65,7 +65,7 @@ jobs:
         run: xvfb-run -a pytest -s -v --run-simulations tests/test_real_simulations.py
 
       - name: Generate example figures
-        run: xvfb-run -a make figures
+        run: xvfb-run -a make -j4 --output-sync=target figures
 
       - uses: actions/setup-node@v4
         with:

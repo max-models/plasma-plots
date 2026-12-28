@@ -89,6 +89,7 @@ def test_long_waves_are_drift_kinetic():
     assert differences[0] / differences[1] == pytest.approx(4, rel=0.15)
 
 
+@pytest.mark.slow
 def test_the_modes_of_the_reference_slab():
     modes = gyrokinetic_slab_modes(KY, K_PARALLEL, cosine(0.1), cosine(0.7), LENGTH)
     first, second = modes[:2]

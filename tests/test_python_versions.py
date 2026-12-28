@@ -35,8 +35,10 @@ def test_pyproject_declares_the_minimum_version():
 
 def test_ci_and_docs_include_the_minimum_version():
     workflow = (ROOT / ".github/workflows/test.yml").read_text()
-    matrix = re.search(r"python-version: \[(.*)\]", workflow).group(1)
-    assert '"3.10"' in matrix
+    # the versions of a pull request into devel, and those of all other runs
+    lists = re.findall(r"'(\[\"3[^']*\])'", workflow)
+    assert len(lists) == 2
+    assert all('"3.10"' in versions for versions in lists)
     for doc in ("README.md", "docs/src/content/docs/guides/getting-started.mdx"):
         assert "Python **3.10 or newer** is required" in (ROOT / doc).read_text()
 

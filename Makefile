@@ -1,4 +1,8 @@
-.PHONY: install test lint figures gallery docs-install docs-build docs-dev clean
+# The scripts do not depend on each other: `make -j4 figures` runs four at a time.
+FIGURE_SCRIPTS := api_index generate_docs_figures generate_desc_figures generate_coil_figures \
+	generate_gvec_figures generate_real_example_figures generate_polar_figures generate_openpmd_figures
+
+.PHONY: install test lint figures gallery docs-install docs-build docs-dev clean $(FIGURE_SCRIPTS)
 
 install:
 	uv sync --extra dev
@@ -16,15 +20,10 @@ lint:
 # uv pip install desc-opt), coils_*.png (DESC's W7-X with coils in CoilStellaration's
 # layout, needs desc-opt) -- see CONTRIBUTING.md. Not checked into git -- run this
 # before building the docs site.
-figures:
-	python3 scripts/api_index.py
-	python3 scripts/generate_docs_figures.py
-	python3 scripts/generate_real_example_figures.py
-	python3 scripts/generate_gvec_figures.py
-	python3 scripts/generate_desc_figures.py
-	python3 scripts/generate_polar_figures.py
-	python3 scripts/generate_coil_figures.py
-	python3 scripts/generate_openpmd_figures.py
+figures: $(FIGURE_SCRIPTS)
+
+$(FIGURE_SCRIPTS):
+	python3 scripts/$@.py
 
 # Runs the scripts in examples/ that changed (FORCE=1 reruns all) for the Gallery pages;
 # `starlight-gallery convert`, which writes the pages, runs as part of the docs build.
