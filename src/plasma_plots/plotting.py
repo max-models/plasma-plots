@@ -2361,8 +2361,17 @@ class _SliceRenderer:
             min(limits[1][0], float(np.nanmin(yg))),
             max(limits[1][1], float(np.nanmax(yg))),
         )
-        if any(overlays.get(key) for key in ("lines", "points", "cell_label")):
+        if any(overlays.get(key) for key in ("lines", "points")):
             ax.legend(fontsize="small")
+        elif overlays.get("cell_label"):  # above the field, which it would hide
+            legend = ax.legend(
+                fontsize="small",
+                loc="lower right",
+                bbox_to_anchor=(1, 1),
+                borderaxespad=0.2,
+                frameon=False,
+            )
+            legend._plasma_above = True
         return artists
 
     def draw(self, ax, data):

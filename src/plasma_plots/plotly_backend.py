@@ -1284,6 +1284,11 @@ class _FigureConverter:
             "borderwidth": 1,
             "font": {"size": 10},
         }
+        if getattr(owner.ax.get_legend(), "_plasma_above", False) and not self.native:
+            self.layout[name].update(
+                y=_clip(domain_y)[1], yanchor="bottom", borderwidth=0
+            )
+            self.layout[name]["bgcolor"] = "rgba(255, 255, 255, 0)"
 
     def _shown(self, axes, label) -> dict:
         """The legend options of a trace with this Matplotlib label."""
@@ -2556,6 +2561,43 @@ def _same(a, b) -> bool:
     return a == b
 
 
+def _hide_unseen(frames, layouts, smallest=1 / 500):
+    """Hide the heatmaps of a zoom that a frame does not show: a browser redraws every visible one.
+
+    Those are the ones behind a finer heatmap that fills the axes, and those smaller than a pixel
+    (``smallest`` of the axes). The first one stays, for a reader who zooms out.
+    """
+    boxes = {}  # trace index -> its extent and whether it has no gaps
+    for j, trace in enumerate(frames[0]):
+        if trace.get("type") == "heatmap":
+            x, y = np.asarray(trace["x"]), np.asarray(trace["y"])
+            if x.dtype.kind == y.dtype.kind == "f":
+                box = (x.min(), x.max(), y.min(), y.max())
+                full = trace.get("opacity", 1) == 1 and np.isfinite(trace["z"]).all()
+                boxes[j] = box, bool(full)
+    for frame, layout in zip(frames, layouts):
+        covered = set()  # the axes that a heatmap drawn later fills
+        for j in reversed(boxes):
+            (x0, x1, y0, y1), full = boxes[j]
+            names = frame[j].get("xaxis", "x"), frame[j].get("yaxis", "y")
+            axes = [layout.get(f"{name[0]}axis{name[1:]}", {}) for name in names]
+            if any("range" not in a or a.get("type") == "log" for a in axes):
+                continue
+            (left, right), (low, high) = (sorted(a["range"]) for a in axes)
+            size = min((x1 - x0) / (right - left), (y1 - y0) / (high - low))
+            seen = j == min(boxes) or (names not in covered and size >= smallest)
+            frame[j] = {**frame[j], "visible": bool(seen)}
+            dx, dy = 1e-3 * (right - left), 1e-3 * (high - low)
+            if (
+                full
+                and x0 <= left + dx
+                and x1 >= right - dx
+                and y0 <= low + dy
+                and y1 >= high - dy
+            ):
+                covered.add(names)
+
+
 def _constant_keys(frames):
     """``(trace index, key)`` of the coordinates that are the same in every frame."""
     constant = set()
@@ -2589,9 +2631,10 @@ def _compact(frames, layout):
             continue
         axis = layout.get(trace.get("coloraxis"), {})
         for key in ("z", "customdata"):
-            # frames may share a trace that never changes
-            rows = {id(f[j]): f[j] for f in frames if key in f[j]}
-            arrays = {i: np.asarray(row[key], dtype=float) for i, row in rows.items()}
+            rows = [frame[j] for frame in frames if key in frame[j]]
+            # frames may share the values of a field that never changes
+            shared = {id(row[key]): row[key] for row in rows}
+            arrays = {i: np.asarray(v, dtype=float) for i, v in shared.items()}
             finite = [a[np.isfinite(a)] for a in arrays.values()]
             low = min((a.min() for a in finite if a.size), default=0.0)
             high = max((a.max() for a in finite if a.size), default=0.0)
@@ -2613,8 +2656,9 @@ def _compact(frames, layout):
                 rounded = {i: np.rint(a / step) * step for i, a in arrays.items()}
             if largest > np.finfo(np.float32).max:
                 continue
-            for i, row in rows.items():
-                row[key] = rounded[i].astype(np.float32)
+            single = {i: values.astype(np.float32) for i, values in rounded.items()}
+            for row in rows:
+                row[key] = single[id(row[key])]
 
 
 def animation_to_plotly(
@@ -2711,6 +2755,8 @@ def animation_to_plotly(
         True  # it was drawn, frame by frame: no "deleted without rendering" warning
     )
     traces = _aligned(snapshots)  # one list per frame, the same traces in every one
+    if getattr(animation, "_plasma_still", False):
+        _hide_unseen(traces, [snapshot["layout"] for snapshot in snapshots])
     first = snapshots[0]
     _compact(traces, first["layout"])
     # axes whose limits change, e.g. a zoom
