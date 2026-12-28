@@ -23,6 +23,23 @@
   "starlight-gallery": {
     "source": "../examples",
     "section": "examples",
-    "title": "Gallery"
+    "title": "Gallery",
+    "groups": {
+      "showcase": {
+        "description": "Short runs of Struphy, DESC, GVEC, beamtracer, freeofcharge and fluidplasma, each plotted in a few lines."
+      },
+      "showcase/struphy": { "label": "Struphy", "lead": true },
+      "showcase/equilibria": { "label": "Stellarators", "lead": true },
+      "showcase/beams": { "label": "Beams", "lead": true },
+      "showcase/fluids": { "label": "Fluid models", "lead": true },
+      "fields": {
+        "label": "Fields",
+        "description": "Plots of synthetic fields on a grid."
+      },
+      "theory": {
+        "label": "Theory",
+        "description": "Curves of the analytic results in plasma_plots.theory."
+      }
+    }
   }
 }

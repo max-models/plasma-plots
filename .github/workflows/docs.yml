@@ -31,6 +31,7 @@ env:
     docs/public/figures/
     docs/public/plotly/
     docs/public/pyvista/
+    docs/.cache/gallery/
 
 jobs:
   # Which figure scripts this run needs; the other figures are the ones kept from devel:
@@ -53,7 +54,7 @@ jobs:
       - name: Name the figures of this source
         id: key
         env:
-          HASH: ${{ hashFiles('src/**', 'scripts/**', 'pyproject.toml', 'requirements-devel.txt', 'Makefile', '.github/workflows/docs.yml') }}
+          HASH: ${{ hashFiles('src/**', 'scripts/**', 'examples/**', 'pyproject.toml', 'requirements-devel.txt', 'Makefile', '.github/workflows/docs.yml') }}
         run: echo "key=figures-$HASH" | tee -a "$GITHUB_OUTPUT"
 
       - name: Get the figures kept from devel
@@ -80,13 +81,14 @@ jobs:
               "general": ["generate_docs_figures", "generate_polar_figures", "generate_openpmd_figures"],
               "coils": ["generate_coil_figures", "generate_gvec_figures"],
               "desc": ["generate_desc_figures", "generate_real_example_figures"],
+              "showcase": ["showcase_struphy", "showcase_codes"],
           }
           kept = bool(os.environ["KEPT"])
           if kept:
               changed = []
               if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
                   changed = subprocess.run(
-                      ["git", "diff", "--name-only", "HEAD^1", "HEAD", "--", "scripts"],
+                      ["git", "diff", "--name-only", "HEAD^1", "HEAD", "--", "scripts", "examples/showcase"],
                       check=True, capture_output=True, text=True,
                   ).stdout.split()
               needed = {name.removeprefix("scripts/").removesuffix(".py") for name in changed}
@@ -94,6 +96,11 @@ jobs:
                   needed |= set(groups["coils"])
               if "web_figures" in needed:  # the helper of all scripts with interactive charts
                   needed |= {f"generate_{name}_figures" for name in ("docs", "openpmd", "gvec", "desc")}
+              # the gallery reruns only the scripts of a topic that changed
+              if any(name.startswith(("examples/showcase/struphy/", "examples/showcase/equilibria/")) for name in changed):
+                  needed.add("showcase_struphy")
+              if any(name.startswith(("examples/showcase/beams/", "examples/showcase/fluids/", "examples/showcase/requirements")) for name in changed):
+                  needed.add("showcase_codes")
               groups = {name: [s for s in scripts if s in needed] for name, scripts in groups.items()}
           run = [{"name": name, "targets": " ".join(scripts)} for name, scripts in groups.items() if scripts]
           print("groups=" + json.dumps(run))
@@ -109,6 +116,7 @@ jobs:
           path: |
             docs/package.json
             ${{ env.FIGURES }}
+          include-hidden-files: true # docs/.cache
           retention-days: 1
   figures:
     name: figures (${{ matrix.name }})
@@ -153,11 +161,35 @@ jobs:
           python -m pip uninstall -y -r requirements-devel.txt
           python -m pip install -r requirements-devel.txt
 
+      # the gallery, which runs the showcase, is a tool of the docs' theme
+      - uses: actions/setup-node@v4
+        if: matrix.name == 'showcase'
+        with:
+          node-version: 22
+          check-latest: true
+
+      - uses: astral-sh/setup-uv@v7
+        if: matrix.name == 'showcase'
+        with:
+          enable-cache: true
+          cache-dependency-glob: examples/showcase/requirements.txt
+
+      - name: Install the theme
+        if: matrix.name == 'showcase'
+        run: make docs-install
+
+      - name: Get the kept runs of the showcase
+        if: matrix.name == 'showcase' && needs.plan.outputs.kept == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: kept-figures
+          path: docs
+
       - name: Generate the figures
         env:
           # The image has kaleido's Chrome in root's home, a job in a container another HOME
           XDG_DATA_HOME: /root/.local/share
-        run: xvfb-run -a make ${{ matrix.targets }}
+        run: xvfb-run -a make ${{ matrix.name == 'showcase' && '-j2' || '' }} ${{ matrix.targets }}
 
       - uses: actions/upload-artifact@v4
         with:
@@ -165,7 +197,8 @@ jobs:
           # the first path fixes the root of the artifact at docs/
           path: |
             docs/package.json
-            ${{ env.FIGURES }}
+            ${{ matrix.name == 'showcase' && 'docs/.cache/gallery/' || env.FIGURES }}
+          include-hidden-files: true # docs/.cache
           if-no-files-found: error
           retention-days: 1
 
