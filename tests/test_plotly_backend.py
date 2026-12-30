@@ -1103,3 +1103,22 @@ def test_named_cells_are_in_the_legend_and_leave_the_cursor_to_the_field():
     assert (legend.y, legend.yanchor) == (1, "bottom")
     # the color scale of all frames is in the figure only
     assert all(frame.layout.coloraxis.cmin is None for frame in figure.frames)
+
+
+def test_meshes_at_the_same_place_are_all_drawn():
+    """plotly.js draws only one of several images with the same place and size."""
+    r, t = np.meshgrid(np.linspace(1, 2, 5), np.linspace(0, 6, 9), indexing="ij")
+    x, y = r * np.cos(t), r * np.sin(t)
+    values = np.arange(32.0).reshape(4, 8)
+    fig, ax = plt.subplots()
+    ax.pcolormesh(x, y, np.ma.masked_less(values, 16))
+    ax.pcolormesh(x, y, values)
+    ax.pcolormesh(x, y, values + 1)
+    ax.pcolormesh(x + 100, y, np.full((4, 8), np.nan))
+    ax.set_xlim(3, -3)
+    images = to_plotly(fig).layout.images
+    places = {(i.x, i.y, i.sizex, i.sizey) for i in images}
+    assert len(places) == len(images) == 4
+    np.testing.assert_allclose(images[2].sizex, images[1].sizex, rtol=1e-5)
+    assert images[1].x == pytest.approx(x.min())
+    plt.close(fig)

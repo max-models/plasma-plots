@@ -872,6 +872,23 @@ def _polygons(path, closed_only):
     return path.to_polygons(closed_only=closed_only)
 
 
+def _filled(view, corners, cells):
+    """The part of an axis' limits ``view``, in their order, that the ``cells`` of a mesh fill."""
+    around = np.zeros(corners.shape, bool)
+    for rows in (slice(None, -1), slice(1, None)):
+        for columns in (slice(None, -1), slice(1, None)):
+            around[rows, columns] |= cells
+    around &= np.isfinite(corners)
+    if not around.any():
+        return view
+    low, high = sorted(view)
+    first = max(low, float(corners[around].min()))
+    last = min(high, float(corners[around].max()))
+    if first >= last:  # outside the view
+        return view
+    return (first, last) if view[0] < view[1] else (last, first)
+
+
 def _nan_joined(pieces):
     """Concatenate 1-D arrays with NaN between them, so Plotly draws them as separate lines."""
     pieces = [np.asarray(p, dtype=float) for p in pieces if len(p)]
@@ -1484,10 +1501,16 @@ class _FigureConverter:
         from matplotlib.figure import Figure
 
         ax = axes.ax
-        (x0, x1), (y0, y1) = ax.get_xlim(), ax.get_ylim()
+        x_view, y_view = ax.get_xlim(), ax.get_ylim()
+        # only the part of the axes that the mesh fills, with all the pixels
+        cells = np.isfinite(values)
+        x0, x1 = _filled(x_view, X, cells)
+        y0, y1 = _filled(y_view, Y, cells)
         box = ax.get_window_extent()
-        scale = min(IMAGE_PIXELS / max(box.width, box.height, 1.0), 3.0)
-        width, height = max(box.width * scale, 8.0), max(box.height * scale, 8.0)
+        wide = box.width * abs(x1 - x0) / abs(x_view[1] - x_view[0])
+        high = box.height * abs(y1 - y0) / abs(y_view[1] - y_view[0])
+        scale = min(IMAGE_PIXELS / max(wide, high, 1.0), 3.0)
+        width, height = max(wide * scale, 8.0), max(high * scale, 8.0)
         raster = Figure(figsize=(width / 100.0, height / 100.0), dpi=100)
         FigureCanvasAgg(raster)
         target = raster.add_axes((0, 0, 1, 1))
@@ -1509,15 +1532,21 @@ class _FigureConverter:
         source = "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode(
             "ascii"
         )
+        place = dict(
+            xref=axes.xref,
+            yref=axes.yref,
+            x=min(x0, x1),
+            y=max(y0, y1),
+            sizex=abs(x1 - x0),
+            sizey=abs(y1 - y0),
+        )
+        # plotly.js tells images apart by their place alone and draws one of those that share it
+        while any(place.items() <= other.items() for other in self.images):
+            place["sizex"] *= 1 + 1e-6
         self.images.append(
             dict(
                 source=source,
-                xref=axes.xref,
-                yref=axes.yref,
-                x=min(x0, x1),
-                y=max(y0, y1),
-                sizex=abs(x1 - x0),
-                sizey=abs(y1 - y0),
+                **place,
                 xanchor="left",
                 yanchor="top",
                 sizing="stretch",

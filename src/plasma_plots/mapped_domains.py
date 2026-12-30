@@ -375,7 +375,6 @@ def _draw_2d(cells, *, ax, cmap, clim, label, grid, names, title):
     from matplotlib import pyplot as plt
     from matplotlib.collections import LineCollection
     from matplotlib.colors import ListedColormap
-    from matplotlib.lines import Line2D
 
     from .plotting import PlotResult, _plot_style
 
@@ -424,13 +423,10 @@ def _draw_2d(cells, *, ax, cmap, clim, label, grid, names, title):
         if filled is not None:
             fig.colorbar(filled, ax=ax, label=label)
         elif len(levels) > 1:
-            handles = [
-                Line2D([], [], color=colors[n], lw=2, label=f"level {n}")
-                for n in levels
-            ]
-            ax.legend(
-                handles=handles, loc="upper left", bbox_to_anchor=(1, 1), frameon=False
-            )
+            # lines of the axes, which every backend names in its legend
+            for n in levels:
+                ax.plot([np.nan], [np.nan], color=colors[n], lw=2, label=f"level {n}")
+            ax.legend(loc="upper left", bbox_to_anchor=(1, 1), frameon=False)
         ax.set_aspect("equal")
         ax.use_sticky_edges = False
         ax.margins(0.03)

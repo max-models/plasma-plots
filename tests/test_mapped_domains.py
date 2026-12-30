@@ -225,6 +225,19 @@ def test_into_an_axes_and_as_plotly():
     )
 
 
+def test_every_level_has_an_image_of_its_own_in_plotly():
+    """plotly.js draws one image per place, so levels at the same place hid each other."""
+    pytest.importorskip("plotly")
+    figure = plot_mapped_domain(refined_ring(), "phi", backend="plotly").fig
+    coarse, fine = figure.layout.images
+    assert (coarse.x, coarse.sizex) == pytest.approx((-2.0, 4.0))
+    # the patch: the radii up to 1.75 in the first quarter
+    assert (fine.x, fine.y) == pytest.approx((0.0, 1.75))
+    assert (fine.sizex, fine.sizey) == pytest.approx((1.75, 1.75))
+    levels = plot_mapped_domain(refined_ring(), backend="plotly").fig
+    assert [t.name for t in levels.data if t.showlegend] == ["level 0", "level 1"]
+
+
 # --- 3-D --------------------------------------------------------------------------------------
 
 
