@@ -164,7 +164,7 @@ ranks get a ``SkippedPlot`` whose methods do nothing, so one script runs unchang
 in parallel. Analysis runs on every rank. See :mod:`plasma_plots.mpi`.
 
 The functions behind the accessors, for plain ``xarray.DataArray`` input, are in
-``plasma_plots.plotting``, ``.charts``, ``.phase_space``, ``.geometry``, ``.trees``, ``.amr``,
+``plasma_plots.plotting``, ``.charts``, ``.phase_space``, ``.geometry``, ``.mapped_domains``, ``.trees``, ``.amr``,
 ``.distributions``, ``.balance``, ``.analysis``, ``.spectral``, ``.spectral_plots``,
 ``.fieldlines``, ``.fieldline_plots``, ``.pyvista_plots`` and ``.arrays``.
 

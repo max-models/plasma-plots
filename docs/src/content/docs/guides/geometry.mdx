@@ -1,7 +1,9 @@
 ---
 title: Geometry views
-description: Shapes, sections, grids, domain decompositions and grid crossings of simgeometry and mpiarray, drawn with Matplotlib and PyVista.
+description: Shapes, sections, grids, domain decompositions and grid crossings of simgeometry and mpiarray, and the mapped domains of patchwork.
 ---
+
+import PlotlyFigure from '@max-models/maxpages/components/PlotlyFigure.astro';
 
 `plasma_plots.geometry` draws the geometry of a simulation: the shapes, domains and cut edges
 of [simgeometry](https://github.com/max-models/simgeometry) and the grids and domain
@@ -96,3 +98,58 @@ edges = shell.cut_edges(grid)
 plot_crossings(edges, normals=True, nodes=True).show()
 plot_crossings(edges, z=0.0)
 ```
+
+## Mapped domains
+
+`plot_mapped_domain` draws the domain of a coordinate map of
+[patchwork](https://github.com/max-models/patchwork) in physical space, before there is a mesh.
+A map is anything with `ndim`, `bounds` and `physical`, so a new domain shows itself after one
+formula. `show(obj)` finds this view too.
+
+```python
+import numpy as np
+from plasma_plots.geometry import show
+
+
+class DShape:
+    """A ring in the shape of a D."""
+
+    ndim = 2
+    bounds = ((0.3, 1.0), (0.0, 2 * np.pi))
+
+    def physical(self, logical):
+        r, t = logical
+        bent = t + 0.4 * r * np.sin(t)
+        return 3 + r * np.cos(bent), 1.6 * r * np.sin(t)
+
+
+show(DShape()).show()
+```
+
+<PlotlyFigure src="/plotly/plotly_mapped_domain.plotly.json" poster="/plotly/plotly_mapped_domain.png" posterDark="/plotly/plotly_mapped_domain.dark.png" />
+
+The black lines are the walls; where a periodic axis closes there is none.
+
+A 3-D domain is a Plotly figure to rotate (`uv pip install "plasma-plots[plotly]"`). A torus is
+open for a quarter, so that its section shows; `cut={"zeta": (0.0, 1.6)}` leaves out another
+range of the logical coordinates, `cut=None` nothing.
+
+<PlotlyFigure src="/plotly/plotly_mapped_torus.plotly.json" poster="/plotly/plotly_mapped_torus.png" posterDark="/plotly/plotly_mapped_torus.dark.png" />
+
+A refined mesh is drawn with its real cells, without the coarse ones below a finer patch, each
+level in its color or all colored by a field:
+
+```python
+from patchwork import AMRHierarchy, TokamakMap
+
+mesh = AMRHierarchy((24, 24, 48), map=TokamakMap(3))
+mesh.add_patch(level=1, box=((16, 32), (16, 32), (0, 96)))
+mesh.allocate_field("phi", centering="node", units="V")
+
+show(mesh).show()
+show(mesh, field="phi", cmap="RdBu_r").save("phi.html")
+```
+
+A field on nodes, faces or edges is shown as its mean over each cell. The datasets of the
+patches, `mesh.to_xarray(patch=...)`, can be given in place of the mesh. For a very large mesh
+write them with `plasma_data.write_vtk` and open them in ParaView.
