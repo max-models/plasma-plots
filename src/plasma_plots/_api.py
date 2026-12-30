@@ -178,6 +178,7 @@ MODULES = [
     "charts",
     "phase_space",
     "geometry",
+    "mapped_domains",
     "trees",
     "amr",
     "distributions",

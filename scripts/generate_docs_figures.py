@@ -3850,5 +3850,43 @@ print(
     f"wrote {from_array(wave_h, tracer=True).save(OUT / 'hero_from_array.svg')}"
 )
 
+
+# =============================================================================
+# Mapped domains (guides/geometry): a D-shaped ring from one formula, and a torus of that section
+# =============================================================================
+from plasma_plots.mapped_domains import plot_mapped_domain  # noqa: E402
+
+
+class DShape:
+    """A ring in the shape of a D."""
+
+    ndim = 2
+    bounds = ((0.3, 1.0), (0.0, 2 * np.pi))
+
+    def physical(self, logical):
+        r, t = logical
+        bent = t + 0.4 * r * np.sin(t)
+        return 3 + r * np.cos(bent), 1.6 * r * np.sin(t)
+
+
+class DTorus:
+    """The ring turned around the vertical axis."""
+
+    ndim = 3
+    bounds = (*DShape.bounds, (0.0, 2 * np.pi))
+
+    def physical(self, logical):
+        r, t, z = logical
+        big, height = DShape().physical((r, t))
+        return big * np.cos(z), -big * np.sin(z), height
+
+
+save_web_figure(
+    plot_mapped_domain(DShape(), backend="plotly"), "plotly_mapped_domain"
+)
+save_web_figure(
+    plot_mapped_domain(DTorus(), cells=(6, 24, 32)), "plotly_mapped_torus"
+)
+
 plt.close("all")
 print("done")

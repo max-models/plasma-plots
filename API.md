@@ -672,6 +672,7 @@ The same plots and diagnostics as functions of arrays, e.g. `plot_slice(phi.isel
 - `plasma_plots.charts`: `prepare_scan`, `plot_scan`, `prepare_breakdown`, `plot_breakdown`, `plot_twin`, `plot_stacked`, `plot_cross_sections`, `plot_roofline`, `matrix_entries`, `plot_matrix`, `plot_child_langmuir`, `plot_variables`
 - `plasma_plots.phase_space`: `phase_space_histogram`, `plot_phase_space`
 - `plasma_plots.geometry`: `shapes`, `draw_geometry`, `dimension_chains`, `dimension_line`, `plot_domain`, `plot_shape`, `plot_shape_3d`, `plot_section_3d`, `plot_grid`, `plot_decomposition`, `plot_crossings`, `show`
+- `plasma_plots.mapped_domains`: `is_mapped_domain`, `plot_mapped_domain`
 - `plasma_plots.trees`: `quadtree_cells`, `build_quadtree`, `barnes_hut_walk`, `plot_quadtree`, `animate_quadtree`
 - `plasma_plots.amr`: `amr_cells`, `amr_to_grid`, `draw_cells`, `plot_amr`, `animate_amr`
 - `plasma_plots.distributions`: `energy_moments`, `fit_energy_distribution`, `plot_energy_distribution`

@@ -32,7 +32,8 @@ The views of `simgeometry <https://github.com/max-models/simgeometry>`_ and `mpi
 neither: :func:`plot_shape` (1-D and 2-D shapes, slices of 3-D ones and domains, Matplotlib),
 :func:`plot_shape_3d` (surfaces in a PyVista scene), :func:`plot_section_3d`, :func:`plot_grid`,
 :func:`plot_decomposition` (one box per MPI rank), :func:`plot_crossings` (grid edges crossing
-the geometry) and :func:`show`, which picks one of them from the object.
+the geometry) and :func:`show`, which picks one of them from the object, or
+:func:`~plasma_plots.mapped_domains.plot_mapped_domain` for the domains and meshes of patchwork.
 
 Examples
 --------
@@ -3024,8 +3025,10 @@ def plot_crossings(
 
 
 def show(obj, **options):
-    """Draw a simgeometry or mpiarray object with the view that fits it.
+    """Draw a simgeometry, mpiarray or patchwork object with the view that fits it.
 
+    - a coordinate map, a refined mesh or the datasets of its patches:
+      :func:`~plasma_plots.mapped_domains.plot_mapped_domain`;
     - a decomposition (``subdomain_boxes``): :func:`plot_decomposition`, with
       ``lower_bound``, ``upper_bound`` and ``num_gridpoints`` in ``options``;
     - cut edges (``points`` and ``normals``): :func:`plot_crossings`;
@@ -3043,8 +3046,8 @@ def show(obj, **options):
 
     Returns
     -------
-    matplotlib.axes.Axes or pyvista.Plotter
-        What the chosen view returns: call ``.show()`` on a PyVista scene.
+    matplotlib.axes.Axes, pyvista.Plotter or PlotResult
+        What the chosen view returns: call ``.show()`` on a PyVista scene or a ``PlotResult``.
 
     Raises
     ------
@@ -3056,7 +3059,12 @@ def show(obj, **options):
     >>> show(Sphere((0, 0, 0), 1)).show()
     >>> show(Sphere((0, 0, 0), 1), z=0.5)
     >>> show(domain, grid=True)
+    >>> show(TokamakMap(3)).show()
     """
+    from .mapped_domains import is_mapped_domain, plot_mapped_domain
+
+    if is_mapped_domain(obj):
+        return plot_mapped_domain(obj, **options)
     if hasattr(obj, "subdomain_boxes"):
         return plot_decomposition(obj, **options)
     if hasattr(obj, "points") and hasattr(obj, "normals"):
