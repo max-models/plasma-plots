@@ -193,6 +193,7 @@ MODULES = [
     "desc",
     "coils",
     "plasma_data",
+    "run_plots",
     "pyvista_plots",
 ]
 THEORY = [

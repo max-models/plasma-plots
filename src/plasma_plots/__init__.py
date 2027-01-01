@@ -117,6 +117,9 @@ What is where
   run, ``run.plasma.data.markers()`` its marker samples in the layout of ``phase_space`` and
   ``trajectories``, and a ``FieldMap`` is read through ``from_plasma_data(field_map)`` (see the
   "plasma-data output" and "Polar plasma plots" guides).
+* Runs of picnic, SAPIC and every other code with a plasma-data ``RunOutput``: ``out.plot`` lists
+  what a run holds, ``out.plot("potential", t=0)`` draws it and its method ``save_all``
+  draws everything (:class:`plasma_plots.run_plots.RunPlots`).
 * Stellarator coils (CoilStellaration, DESC): ``plasma_plots.from_coilset(coilset)`` expands a
   coilset into every coil over ``(coil, s)`` with ``current``, ``length`` and ``curvature``;
   ``plasma_plots.from_boundary(boundary)`` evaluates a ConStellaration boundary (with its

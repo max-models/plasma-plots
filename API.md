@@ -687,6 +687,7 @@ The same plots and diagnostics as functions of arrays, e.g. `plot_slice(phi.isel
 - `plasma_plots.desc`: `from_desc`
 - `plasma_plots.coils`: `from_coilset`, `from_boundary`, `boundary_from_desc`, `distance_to_surface`, `coil_to_coil_distance`, `plot_boundary_sections`
 - `plasma_plots.plasma_data`: `is_plasma_data`, `plasma_data_kind`, `from_plasma_data`, `markers`, `plot_density`, `plot_fields`, `plot_scalars`, `plot_overview`
+- `plasma_plots.run_plots`: `default_figures`, `plot_command`
 - `plasma_plots.pyvista_plots`: `is_flat`, `structured_grid`, `push_forward`, `boundary_keys`, `boundary_faces`, `pyvista_isosurface`, `prepare_slices_3d`, `pyvista_slices`, `pyvista_glyphs`, `pyvista_streamlines`, `orbit_polylines`, `pyvista_orbits`, `coil_polylines`, `pyvista_coils`, `pyvista_domain`, `pyvista_surfaces`, `pyvista_points`, `save_vtk`, `save_movie`, `scene_to_plotly`, `scene`
 
 ## Command line: plasma-plots
