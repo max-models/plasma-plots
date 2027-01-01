@@ -22,6 +22,25 @@ plasma-plots movie sim_1 em_fields/phi eta3=0 -o phi.gif
 plasma-plots quicklook sim_1 -o figures/                   # the standard figures
 ```
 
+## Runs of picnic and SAPIC
+
+These codes have the command under their own name, `picnic plot` and `sapic plot`, and it is
+the same in both:
+
+```bash
+picnic plot runs/a                          # what the run has, and its figures
+picnic plot runs/a --all                    # all of them, into runs/a/figures
+picnic plot runs/a potential                # the default figure
+picnic plot runs/a potential t=0 -o phi.png # the first record
+picnic plot runs/a density species=e- --movie
+picnic plot runs/a potential --list         # the other figures
+```
+
+The default figure is a curve over the time, a profile or a map. Species, walls and other
+entries with a name are the curves of one figure, or have a figure each on a map. In Python
+`out.plot` of a run's output does the same: `out.plot("potential", t=0)`. Another code gets
+the command from `plasma_plots.run_plots.plot_command`.
+
 `plasma-plots guide` prints the package guide and `plasma-plots api` the
 [API index](/plasma-plots/reference/). `plasma-plots COMMAND --help` lists the
 options of each command. Running `plasma-plots` without arguments also prints
