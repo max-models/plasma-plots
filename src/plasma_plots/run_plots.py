@@ -535,7 +535,9 @@ def plot_command(
 
     Examples
     --------
-    >>> plot_command(["runs/a", "potential", "t=0", "-o", "phi.png"], prog="picnic plot")
+    >>> plot_command(
+    ...     ["runs/a", "potential", "t=0", "-o", "phi.png"], prog="picnic plot"
+    ... )
     wrote phi.png
     0
     """
