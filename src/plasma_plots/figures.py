@@ -144,11 +144,11 @@ class Figure:
                     plt.close(fig)
                 return PlotResult(converted, None, [], fits)
 
-            from .plotly_backend import _plotly, to_plotly
+            from .plotly_backend import _plotly, converter
 
             _plotly()
             with _offscreen():
-                converted = to_plotly(fig)
+                converted = converter().figure_to_plotly(fig)
             if final:
                 plt.close(fig)
             return PlotResult(converted, None, list(converted.data), fits)

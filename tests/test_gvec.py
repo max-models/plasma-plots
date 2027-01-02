@@ -380,9 +380,11 @@ def test_x1x2_plane_and_panels_over_zeta_with_their_own_limits():
 
 def test_new_options_convert_to_plotly_completely():
     pytest.importorskip("plotly")
+    from maxplotlib.backends.plotly import PlotlyConversionWarning
+
     ev = from_gvec(gvec_dataset())
     with warnings.catch_warnings():
-        warnings.simplefilter("error", plasma_plots.plotly_backend.ConversionWarning)
+        warnings.simplefilter("error", PlotlyConversionWarning)
         ev.mod_B.plasma.plot.slice(
             coords="physical",
             plane="RZ",

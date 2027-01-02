@@ -316,7 +316,7 @@ def test_json_html_and_bare_exports():
 
 def test_bare_strips_color_bars_and_scenes():
     go = pytest.importorskip("plotly.graph_objects")
-    from plasma_plots.plotly_backend import bare
+    from maxplotlib.backends.plotly import bare
 
     figure = go.Figure(go.Heatmap(z=[[1, 2], [3, 4]], showscale=True))
     figure.add_trace(go.Scatter3d(x=[0], y=[0], z=[0]))

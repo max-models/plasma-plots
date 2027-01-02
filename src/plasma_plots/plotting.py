@@ -299,11 +299,11 @@ class PlotResult:
         if self._plotly:
             suffix = Path(path).suffix.lower()
             if suffix in (".html", ".htm"):
-                from .plotly_backend import mathjax_source
+                from .plotly_backend import converter
 
                 kwargs = {
                     "include_plotlyjs": "cdn",
-                    "include_mathjax": mathjax_source(self.fig),
+                    "include_mathjax": converter().mathjax_source(self.fig),
                     "auto_play": False,
                     "config": {"responsive": True},
                     **kwargs,
@@ -400,7 +400,7 @@ class PlotResult:
             Close the Matplotlib figure afterwards. Default: ``False``.
         bare : bool, optional
             Strip the figure to its data, for a header picture (see
-            :func:`plasma_plots.plotly_backend.bare`). Default: ``False``.
+            ``maxplotlib.backends.plotly.bare``). Default: ``False``.
 
         Returns
         -------
@@ -410,7 +410,7 @@ class PlotResult:
 
         See Also
         --------
-        plasma_plots.plotly_backend.to_plotly : The conversion.
+        plasma_plots.plotly_backend.converter : The conversion, of maxplotlib.
 
         Examples
         --------
@@ -418,19 +418,20 @@ class PlotResult:
         ...     energy, fit=GrowthFit(window=(5.0, 20.0))
         ... ).to_plotly().save("energy.html")
         """
-        from .plotly_backend import _plotly_result, to_plotly
-        from .plotly_backend import bare as strip
+        from .plotly_backend import _plotly_result, converter
 
         if self._plotly:
             if bare:
-                strip(self.fig)
+                converter().bare(self.fig)
             return self
         if self._tikz:
             raise TypeError(
                 "a TikZ figure cannot be converted to Plotly; draw it again"
             )
-        converted = to_plotly(self.fig)
-        result = _plotly_result(strip(converted) if bare else converted, self)
+        converted = converter().figure_to_plotly(self.fig)
+        result = _plotly_result(
+            converter().bare(converted) if bare else converted, self
+        )
         if close:
             plt.close(self.fig)
         return result
@@ -444,7 +445,7 @@ class PlotResult:
         ----------
         bare : bool, optional
             Strip the figure to its data, for a header picture (see
-            :func:`plasma_plots.plotly_backend.bare`). Default: ``False``.
+            ``maxplotlib.backends.plotly.bare``). Default: ``False``.
         web : bool, optional
             Return a web figure, which the docs theme's ``PlotlyFigure`` embeds in the site's
             colours (see :func:`plasma_plots.plotly_backend.web_figure`; needs maxplotlib), as
@@ -489,7 +490,7 @@ class PlotResult:
             ``False``.
         bare : bool, optional
             Strip the figure to its data, for a header picture (see
-            :func:`plasma_plots.plotly_backend.bare`). Default: ``False``.
+            ``maxplotlib.backends.plotly.bare``). Default: ``False``.
 
         Returns
         -------
@@ -505,13 +506,13 @@ class PlotResult:
         --------
         >>> html = phi.plasma.plot.slice(t=-1, eta3=0).to_html()
         """
-        from .plotly_backend import mathjax_source
+        from .plotly_backend import converter
 
         figure = self.to_plotly(bare=bare).fig
         return figure.to_html(
             full_html=full_html,
             include_plotlyjs="cdn",
-            include_mathjax=mathjax_source(figure),
+            include_mathjax=converter().mathjax_source(figure),
             auto_play=False,
             config={"responsive": True},
         )
@@ -2238,7 +2239,7 @@ class _SliceRenderer:
                 vmax=layer["vmax"],
                 cmap=layer["cmap"],
             )
-            mesh._plasma_label = layer["label"]  # for the values under the cursor
+            mesh._plotly_label = layer["label"]  # for the values under the cursor
             meshes.append(mesh)
         if meshes:
             ax.set(xlim=limits[0], ylim=limits[1])
@@ -2371,7 +2372,7 @@ class _SliceRenderer:
                 borderaxespad=0.2,
                 frameon=False,
             )
-            legend._plasma_above = True
+            legend._plotly_above = True
         return artists
 
     def draw(self, ax, data):
@@ -2821,7 +2822,7 @@ def plot_ring(
 
 def _label_frames(animation, sweep, values):
     """Record the sweep values of an animation's frames, the slider labels of its Plotly version."""
-    animation._plasma_sweep = (
+    animation._plotly_sweep = (
         sweep,
         [float(v) for v in np.asarray(values, dtype=float)],
     )
@@ -3784,7 +3785,7 @@ def animate_zoom(
         fig, update, frames=range(int(frames)), interval=interval, blit=False
     )
     _label_frames(animation, "magnification", zooms)
-    animation._plasma_still = True  # for the Plotly version: only the view moves
+    animation._plotly_still = True  # for the Plotly version: only the view moves
     _detach_figure(fig)
     return animation
 

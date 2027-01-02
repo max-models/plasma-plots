@@ -15,15 +15,16 @@ from matplotlib.colors import LogNorm  # noqa: E402
 
 go = pytest.importorskip("plotly.graph_objects")
 
+from maxplotlib.backends.plotly import (  # noqa: E402
+    PlotlyConversionWarning,
+    plotly_text,
+)
 from plot_cases import energy  # noqa: E402
 
 import plasma_plots  # noqa: E402
 from plasma_plots.plotly_backend import (  # noqa: E402
     PLOTLY_MIME,
-    ConversionWarning,
     display_bundle,
-    plotly_text,
-    to_plotly,
 )
 from plasma_plots.plotting import PlotResult  # noqa: E402
 
@@ -31,7 +32,7 @@ from plasma_plots.plotting import PlotResult  # noqa: E402
 @pytest.fixture(autouse=True)
 def strict_and_clean():
     with warnings.catch_warnings():
-        warnings.simplefilter("error", ConversionWarning)
+        warnings.simplefilter("error", PlotlyConversionWarning)
         yield
     plt.close("all")
 
@@ -71,69 +72,6 @@ def test_a_plotly_result_displays_its_bundle(monkeypatch):
 # ---------------------------------------------------------------------------------------------
 # Conversion of Matplotlib figures
 # ---------------------------------------------------------------------------------------------
-def test_a_log_color_scale_is_drawn_in_decades():
-    X, Y = grid()
-    fig, ax = plt.subplots()
-    values = np.exp(6 * X) * (1 + Y)
-    mesh = ax.pcolormesh(X, Y, values[:-1, :-1], norm=LogNorm())
-    fig.colorbar(mesh, ax=ax, label="n")
-    converted = to_plotly(fig)
-    heatmap = next(t for t in converted.data if t.type == "heatmap")
-    np.testing.assert_allclose(
-        np.nanmax(heatmap.z), np.log10(values[:-1, :-1].max()), rtol=1e-6
-    )
-    np.testing.assert_allclose(np.nanmax(heatmap.customdata), values[:-1, :-1].max())
-    axis = converted.layout.coloraxis
-    assert axis.cmin == pytest.approx(np.log10(values[:-1, :-1].min()))
-    assert "10<sup>1</sup>" in axis.colorbar.ticktext
-    assert "customdata" in heatmap.hovertemplate
-
-
-def test_a_narrow_log_scale_still_gets_ticks():
-    X, Y = grid()
-    fig, ax = plt.subplots()
-    mesh = ax.pcolormesh(X, Y, (2 + X)[:-1, :-1], norm=LogNorm())
-    fig.colorbar(mesh, ax=ax)
-    bar = to_plotly(fig).layout.coloraxis.colorbar
-    assert len(bar.tickvals) == 3 and len(bar.ticktext) == 3
-
-
-def test_a_log_scale_on_a_curvilinear_mesh_and_a_scatter():
-    X, Y = grid(12)
-    fig, (a, b) = plt.subplots(1, 2)
-    a.pcolormesh(X + 0.3 * Y, Y, (1 + X)[:-1, :-1] * 10, norm=LogNorm())
-    points = b.scatter([0, 1, 2], [0, 1, 2], c=[1, 10, 100], norm=LogNorm())
-    fig.colorbar(points, ax=b)
-    converted = to_plotly(fig)
-    markers = [
-        t for t in converted.data if t.type == "scatter" and t.marker.color is not None
-    ]
-    colors = np.concatenate([np.atleast_1d(t.marker.color) for t in markers])
-    assert np.nanmax(colors) <= 2.0 + 1e-6  # log10(100)
-
-
-def test_filled_contours_become_filled_bands():
-    X, Y = grid()
-    fig, ax = plt.subplots()
-    bands = ax.contourf(X, Y, np.sin(6 * X) * np.cos(4 * Y), levels=5)
-    fig.colorbar(bands, ax=ax)
-    converted = to_plotly(fig)
-    fills = [t for t in converted.data if getattr(t, "fill", None) == "toself"]
-    assert len(fills) >= 4
-    assert all(" to " in t.name for t in fills)
-    assert converted.layout.coloraxis.showscale
-
-
-def test_a_line_in_axes_coordinates_is_a_path_in_the_domain():
-    fig, ax = plt.subplots()
-    ax.plot([0, 1], [0, 1])
-    ax.plot([0.1, 0.5, 0.9], [0.1, 0.8, 0.1], transform=ax.transAxes, color="red")
-    shapes = to_plotly(fig).layout.shapes
-    (path,) = [s for s in shapes if s.type == "path"]
-    assert path.xref == "x domain" and path.yref == "y domain"
-    assert path.path.startswith("M 0.1,0.1 L 0.5,0.8")
-
-
 # ---------------------------------------------------------------------------------------------
 # 3-D scenes
 # ---------------------------------------------------------------------------------------------

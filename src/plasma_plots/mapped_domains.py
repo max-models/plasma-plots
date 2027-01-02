@@ -485,10 +485,10 @@ def _edges_on_lines(block, quads, axis, normals, height):
 def _draw_3d(cells, *, cmap, clim, label, grid, names, title, gone):
     from matplotlib import colormaps, rcParams
 
-    from .plotly_backend import _colorscale, _plotly, _rgba, plotly_text
+    from .plotly_backend import _plotly, converter
     from .plotting import PlotResult
 
-    go = _plotly()
+    go, convert = _plotly(), converter()
     levels = sorted({b.level for b in cells.blocks})
     colors = _level_colors(levels)
     traces, triangles, named = [], 0, set()
@@ -520,7 +520,7 @@ def _draw_3d(cells, *, cmap, clim, label, grid, names, title, gone):
                 }
                 if block.values is None:
                     mesh.update(
-                        color=_rgba(_tint(colors[block.level], 0.55)),
+                        color=convert.rgba(_tint(colors[block.level], 0.55)),
                         hoverinfo="skip",
                         name=f"level {block.level}",
                         legendgroup=str(block.level),
@@ -578,7 +578,7 @@ def _draw_3d(cells, *, cmap, clim, label, grid, names, title, gone):
             eye[:2] = 1.75 * towards / length
     axes = {
         f"{a}axis": {
-            "title": {"text": plotly_text(name)},
+            "title": {"text": convert.plotly_text(name)},
             "showbackground": False,
             "gridcolor": "rgba(128,128,128,0.25)",
         }
@@ -596,16 +596,16 @@ def _draw_3d(cells, *, cmap, clim, label, grid, names, title, gone):
     }
     if clim is not None:
         layout["coloraxis"] = {
-            "colorscale": _colorscale(colormaps[cmap or rcParams["image.cmap"]]),
+            "colorscale": convert.colorscale(colormaps[cmap or rcParams["image.cmap"]]),
             "cmin": clim[0],
             "cmax": clim[1],
             "colorbar": {
-                "title": {"text": plotly_text(label), "side": "right"},
+                "title": {"text": convert.plotly_text(label), "side": "right"},
                 "thickness": 14,
             },
         }
     if title:
-        layout["title"] = {"text": plotly_text(title)}
+        layout["title"] = {"text": convert.plotly_text(title)}
     figure = go.Figure(traces, layout)
     return PlotResult(figure, None, list(figure.data))
 

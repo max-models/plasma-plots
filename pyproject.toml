@@ -50,6 +50,7 @@ optional-dependencies.dev = [
 ]
 optional-dependencies.gallery = [
   "kaleido",
+  "maxplotlibx>=0.3",
   "plotly",
   "scope-profiler[pproc]>=0.6.1",
 ]
@@ -62,6 +63,7 @@ optional-dependencies.openpmd = [
 ]
 optional-dependencies.plotly = [
   "kaleido",
+  "maxplotlibx>=0.3",
   "plotly",
 ]
 optional-dependencies.profiling = [
@@ -78,6 +80,7 @@ optional-dependencies.amr = [
 ]
 # plasma_plots.scene: trame-pyvista exports the vtk.js page, nest-asyncio2 starts its server
 optional-dependencies.scene = [
+  "maxplotlibx>=0.3",
   "nest-asyncio2",
   "pyvista",
   "trame-pyvista",

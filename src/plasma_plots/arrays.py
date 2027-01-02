@@ -346,7 +346,7 @@ def unit_label(units: str) -> str:
     """Units for a label: their exponents as superscripts, in mathtext.
 
     ``units`` stay a plain string that unit libraries read (``"W/m^3"``, ``"m^-3"``); a label shows
-    ``W/m³``: Matplotlib, and Plotly through :func:`plasma_plots.plotly_backend.plotly_text`, draw
+    ``W/m³``: Matplotlib, and Plotly through maxplotlib's ``plotly_text``, draw
     the mathtext. Units that already have mathtext (a ``$``) are kept as they are.
 
     Parameters

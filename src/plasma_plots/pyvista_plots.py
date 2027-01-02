@@ -2318,9 +2318,9 @@ def scene_to_plotly(plotter, *, max_faces: int | None = 200_000):
     >>> plotter = torus.mod_B.plasma.plot.slices_3d(cuts={"rho": [1.0]})
     >>> scene_to_plotly(plotter).show()
     """
-    from .plotly_backend import _hover_label, _plotly, plotly_text
+    from .plotly_backend import _plotly, converter
 
-    go = _plotly()
+    go, convert = _plotly(), converter()
     titles = _bar_titles(plotter)
     traces, has_bar = [], False
     for actor, mapper in _mesh_actors(plotter):
@@ -2412,11 +2412,14 @@ def scene_to_plotly(plotter, *, max_faces: int | None = 200_000):
                     cmin=clim[0],
                     cmax=clim[1],
                     showscale=not has_bar,
-                    hovertemplate=f"{_hover_label(title) or 'value'} = %{{intensity:.4g}}<extra></extra>",
+                    hovertemplate=f"{convert.hover_label(title) or 'value'} = %{{intensity:.4g}}<extra></extra>",
                 )
                 if not has_bar:
                     mesh["colorbar"] = {
-                        "title": {"text": plotly_text(title or ""), "side": "right"},
+                        "title": {
+                            "text": convert.plotly_text(title or ""),
+                            "side": "right",
+                        },
                         "thickness": 14,
                     }
                 has_bar = True
@@ -2450,7 +2453,9 @@ def scene_to_plotly(plotter, *, max_faces: int | None = 200_000):
 
 def _colorbar_overlay(plotter) -> str:
     """HTML color bars for the plotter's visible scalar bars, laid over the exported vtk.js page."""
-    from .plotly_backend import plotly_text
+    from .plotly_backend import converter
+
+    plotly_text = converter().plotly_text
 
     bars = []
     for title, bar in plotter.scalar_bars.items():

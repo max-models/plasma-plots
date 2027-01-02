@@ -141,7 +141,7 @@ def test_animate_amr_follows_a_changing_mesh():
     meshes[1] = np.array([[0.0, 0.0, 2.0, 1.0]])
     values = [VALUES, np.array([2.0])]
     movie = animate_amr(meshes, values, times=[0.0, 1.0], log=True)
-    assert movie._plasma_sweep == ("t", [0.0, 1.0])
+    assert movie._plotly_sweep == ("t", [0.0, 1.0])
     movie._func(1)
     by_rank = animate_amr(
         [amr_cells(BOXES, ranks=[0, 1, 1, 2, 2])] * 3,

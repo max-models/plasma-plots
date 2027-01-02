@@ -82,15 +82,15 @@ def test_ring_animation_updates_frames_and_keeps_the_mesh():
 
     data = ring_data(open_theta=True).expand_dims(t=[0.0, 1.0, 2.0])
     anim = animate_ring(data, inner=0.0, interval=10)
-    assert anim._plasma_sweep[0] == "t"
-    assert anim._plasma_sweep[1] == [0.0, 1.0, 2.0]
+    assert anim._plotly_sweep[0] == "t"
+    assert anim._plotly_sweep[1] == [0.0, 1.0, 2.0]
     # the mesh is updated, not recreated
     artist = anim._func(1)[0]
     assert artist is not None
     assert anim._func(2)[0] is artist
     assert data.plasma.plot.ring_animation(
         inner=0.4, step=2, max_frames=2
-    )._plasma_sweep[1] == [0.0, 2.0]
+    )._plotly_sweep[1] == [0.0, 2.0]
 
 
 def test_ring_animation_checks_its_inputs():

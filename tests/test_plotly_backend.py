@@ -15,16 +15,17 @@ from matplotlib import pyplot as plt  # noqa: E402
 
 go = pytest.importorskip("plotly.graph_objects")
 
+from maxplotlib.backends.plotly import (  # noqa: E402
+    PlotlyConversionWarning,
+    convert,
+    figure_to_plotly,
+    mathjax_source,
+)
 from plot_cases import CASES, energy, orbits, torus_field, wave  # noqa: E402
 
 import plasma_plots  # noqa: E402
 from plasma_plots import accessors, output_accessors  # noqa: E402
 from plasma_plots.mpi import SkippedPlot  # noqa: E402
-from plasma_plots.plotly_backend import (
-    ConversionWarning,  # noqa: E402
-    plotly_text,
-    to_plotly,
-)
 from plasma_plots.plotting import PlotResult, plot_slice  # noqa: E402
 
 pytestmark = pytest.mark.filterwarnings("ignore:The input coordinates to pcolormesh")
@@ -34,7 +35,7 @@ pytestmark = pytest.mark.filterwarnings("ignore:The input coordinates to pcolorm
 def strict_and_clean():
     """Every conversion here must be complete, and leave no figures behind."""
     with warnings.catch_warnings():
-        warnings.simplefilter("error", ConversionWarning)
+        warnings.simplefilter("error", PlotlyConversionWarning)
         yield
     plt.close("all")
     assert plasma_plots.get_backend() == "matplotlib"
@@ -238,24 +239,7 @@ def test_a_plotting_function_result_converts_with_to_plotly():
     result = plot_slice(phi)
     converted = result.to_plotly(close=True)
     assert isinstance(converted.fig, go.Figure) and converted.to_plotly() is converted
-    assert isinstance(to_plotly(plot_slice(phi).fig), go.Figure)
-
-
-@pytest.mark.parametrize(
-    "text, expected",
-    [
-        (r"fit: $\gamma$ = 0.1", "fit: γ = 0.1"),
-        ("$p_0$", "p<sub>0</sub>"),
-        (r"$v_\parallel$", "v<sub>∥</sub>"),
-        (r"$\Delta$ wave", "Δ wave"),
-        (r"$E_{x}^{2}$", "E<sub>x</sub><sup>2</sup>"),
-        ("a < b", "a &lt; b"),
-        ("costs $5", "costs $5"),
-        (None, ""),
-    ],
-)
-def test_mathtext_becomes_plotly_text(text, expected):
-    assert plotly_text(text) == expected
+    assert isinstance(figure_to_plotly(plot_slice(phi).fig), go.Figure)
 
 
 def test_frames_store_what_changes_and_the_figure_what_they_share():
@@ -483,7 +467,7 @@ def test_long_contour_lines_keep_their_shape_on_a_small_domain(filled):
     fig, ax = plt.subplots()
     draw = ax.contourf if filled else ax.contour
     draw(x, y, y[:, None] - ripple, levels=[0.5, 0.8])
-    trace = to_plotly(fig).data[0]
+    trace = figure_to_plotly(fig).data[0]
     line_x, line_y = np.asarray(trace.x, float), np.asarray(trace.y, float)
     lower = (np.abs(line_y - 0.5) < 0.1) & (line_x > 0) & (line_x < 1)
     assert lower.sum() > 200
@@ -756,166 +740,7 @@ def test_a_slice_of_contour_lines_only_has_a_colorbar_of_its_colormap(backend):
     )
 
 
-def test_bars_become_bar_traces():
-    """ax.bar and ax.barh become bar traces (not rectangle shapes), histograms too."""
-    fig, (left, right) = plt.subplots(1, 2)
-    rho = np.array([0.25, 0.5, 0.75])
-    left.bar(rho, [1.0, 2.0, 3.0], width=0.25, edgecolor="k", label="volume")
-    left.legend()
-    right.barh([0, 1], [2.0, 4.0], left=[1.0, 1.0], color="C1")
-    right.hist([0.1, 0.2, 0.2, 0.7], bins=[0.0, 0.5, 1.0])
-    figure = to_plotly(fig)
-    bars = [trace for trace in figure.data if trace.type == "bar"]
-    assert len(bars) == 3 and not figure.layout.shapes
-    vertical, horizontal, histogram = bars
-    assert vertical.orientation == "v"
-    assert np.allclose(vertical.x, rho) and np.allclose(vertical.y, [1.0, 2.0, 3.0])
-    assert np.allclose(vertical.width, 0.25) and vertical.marker.line.width > 0
-    assert vertical.name == "volume" and vertical.showlegend
-    assert horizontal.orientation == "h"
-    assert np.allclose(horizontal.x, [2.0, 4.0]) and np.allclose(horizontal.y, [0, 1])
-    assert np.allclose(horizontal.base, [1.0, 1.0])
-    assert np.allclose(histogram.y, [3, 1]) and np.allclose(histogram.x, [0.25, 0.75])
-    assert figure.layout.bargap == 0 and figure.layout.barmode == "overlay"
-
-
-@pytest.mark.parametrize("which", ["x", "y"])
-def test_tick_labels_are_kept(which):
-    """set_xticks and set_yticks with labels name the ticks, formulas and markup included."""
-    fig, ax = plt.subplots()
-    ax.plot([0, 2], [0, 2])
-    getattr(ax, f"set_{which}ticks")(range(3), ["a", r"$\omega_0$", "b<c"])
-    layout = to_plotly(fig).layout
-    named, plain = layout.xaxis, layout.yaxis
-    if which == "y":
-        named, plain = plain, named
-    assert named.tickvals == (0, 1, 2)
-    assert named.ticktext == ("a", "ω<sub>0</sub>", "b&lt;c")
-    assert plain.tickvals is None and plain.ticktext is None
-
-
-@pytest.mark.parametrize("which", ["x", "y"])
-def test_categorical_bars_keep_their_names(which):
-    fig, ax = plt.subplots()
-    (ax.bar if which == "x" else ax.barh)(["a", "b"], [1, 2])
-    layout = to_plotly(fig).layout
-    named, plain = layout.xaxis, layout.yaxis
-    if which == "y":
-        named, plain = plain, named
-    assert named.tickvals == (0, 1) and named.ticktext == ("a", "b")
-    assert plain.tickvals is None and plain.ticktext is None
-
-
-def test_labels_of_a_fixed_formatter_follow_the_tick_positions():
-    from matplotlib.ticker import FixedFormatter, FixedLocator
-
-    fig, ax = plt.subplots()
-    ax.plot([0, 2], [0, 2])
-    ax.xaxis.set_major_locator(FixedLocator([0.5, 1.5]))
-    ax.xaxis.set_major_formatter(FixedFormatter(["low", "high"]))
-    axis = to_plotly(fig).layout.xaxis
-    assert axis.tickvals == (0.5, 1.5) and axis.ticktext == ("low", "high")
-
-
-def test_a_twin_axis_keeps_its_tick_labels():
-    """A twin has its own ticks: automatic ones, unless they are named."""
-    fig, ax = plt.subplots()
-    ax.plot([0, 1], [0, 1])
-    twin = ax.twinx()
-    twin.plot([0, 1], [0, 2])
-    assert to_plotly(fig).layout.yaxis2.tickmode == "auto"
-    twin.set_yticks([0, 2], ["off", "on"])
-    axis = to_plotly(fig).layout.yaxis2
-    assert axis.tickmode == "array"
-    assert axis.tickvals == (0, 2) and axis.ticktext == ("off", "on")
-
-
-def test_numeric_and_log_ticks_have_no_tick_text():
-    from matplotlib.ticker import FuncFormatter
-
-    fig, (left, right) = plt.subplots(1, 2)
-    left.plot([0, 2], [0, 2])
-    left.set_xticks([0, 1, 2])
-    left.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.1f}"))
-    right.loglog([1, 1000], [1, 1000])
-    layout = to_plotly(fig).layout
-    assert layout.xaxis.tickvals == (0, 1, 2)
-    for axis in (layout.yaxis, layout.xaxis2, layout.yaxis2):
-        assert axis.tickvals is None
-    assert layout.xaxis2.type == "log" and layout.xaxis2.dtick == 1
-    for axis in (layout.xaxis, layout.yaxis, layout.xaxis2, layout.yaxis2):
-        assert axis.ticktext is None and axis.tickmode is None
-
-
-def test_an_unfilled_polygon_keeps_its_outline():
-    """A step histogram is an unfilled polygon: its outline is the line, not a transparent fill."""
-    fig, ax = plt.subplots()
-    ax.hist([0.1, 0.2, 0.7, 0.8, 0.9], bins=[0.0, 0.5, 1.0], histtype="step", label="h")
-    ax.fill([0, 1, 1], [0, 0, 1], color="C1", alpha=0.25, label="area")
-    ax.legend()
-    figure = to_plotly(fig)
-    area, outline = sorted(figure.data, key=lambda trace: trace.name)
-    assert outline.fill == "none" and outline.line.width > 0
-    assert outline.line.color == "rgba(31, 119, 180, 1)" and outline.name == "h"
-    assert area.fill == "toself" and area.line.width == 0
-
-
-def test_panels_with_titles_get_a_top_margin():
-    """The titles of the top row of panels need room in pixels, whatever the figure's height."""
-    fig, axes = plt.subplots(1, 2)
-    for ax in axes:
-        ax.plot([0, 1], [0, 1])
-    assert to_plotly(fig).layout.margin.t == 8
-    axes[0].set_title("left panel")
-    assert to_plotly(fig).layout.margin.t == 30
-
-
-@pytest.mark.parametrize(
-    "text, expected",
-    [
-        (r"$\sigma_s$ [m$^2$]", r"$\sigma_s\text{ [m}^2\text{]}$"),
-        (r"fit: $\gamma$ = 0.1", r"$\text{fit: }\gamma\text{ = 0.1}$"),
-        (r"$\rho = \sqrt{\psi_n}$", r"$\rho = \sqrt{\psi_n}$"),
-        (r"$\mathdefault{10^{2}}$", r"${10^{2}}$"),
-        (r"a {b} & 5% <c>", "a {b} &amp; 5% &lt;c&gt;"),  # no formula: as before
-        (
-            r"50% of $x$ & {y}",
-            r"$\text{50}\%\text{ of }x\text{ }\&\text{ }\{\text{y}\}$",
-        ),
-        ("two\nlines $x$", "two<br>lines x"),  # a formula is one line
-    ],
-)
-def test_latex_labels_are_one_formula(text, expected):
-    assert plotly_text(text, math="latex") == expected
-
-
-def test_set_math_writes_the_labels_as_latex():
-    previous = plasma_plots.set_math("latex")
-    try:
-        assert previous == "unicode" and plasma_plots.get_math() == "latex"
-        fig, ax = plt.subplots()
-        ax.plot([0, 1], [0, 1], label=r"$n_e$ profile")
-        ax.plot([0, 1], [1, 0], label="plain")
-        ax.set_xlabel(r"$\rho$")
-        ax.set_title(r"$\sigma_s$ [m$^2$]")
-        ax.legend()
-        figure = to_plotly(fig)
-    finally:
-        plasma_plots.set_math(previous)
-    latex, plain = figure.data
-    assert figure.layout.xaxis.title.text == r"$\rho$"
-    assert figure.layout.title.text == r"$\sigma_s\text{ [m}^2\text{]}$"
-    assert latex.name == r"$n_e\text{ profile}$"
-    # plotly.js does not typeset hover labels: the Unicode form there
-    assert latex.hovertemplate == "(%{x}, %{y})<extra>n<sub>e</sub> profile</extra>"
-    assert plain.name == "plain" and plain.hovertemplate is None
-    with pytest.raises(ValueError, match="unknown math mode"):
-        plasma_plots.set_math("mathml")
-
-
 def test_html_of_a_latex_figure_loads_mathjax(tmp_path):
-    from plasma_plots.plotly_backend import mathjax_source
-
     latex = go.Figure(go.Scatter(x=[0, 1], y=[0, 1]), layout={"title": {"text": "$x$"}})
     plain = go.Figure(go.Scatter(x=[0, 1], y=[0, 1]), layout={"title": {"text": "x"}})
     assert mathjax_source(latex) == "cdn" and mathjax_source(plain) is False
@@ -926,45 +751,6 @@ def test_html_of_a_latex_figure_loads_mathjax(tmp_path):
     loads_mathjax = re.compile(r"<script[^>]*src=\"[^\"]*mathjax", re.IGNORECASE)
     assert loads_mathjax.search((tmp_path / "latex.html").read_text())
     assert not loads_mathjax.search((tmp_path / "plain.html").read_text())
-
-
-@pytest.mark.parametrize("origin", ["upper", "lower"])
-def test_an_image_is_a_heatmap_over_its_extent(origin):
-    values = np.arange(12.0).reshape(3, 4)
-    fig, ax = plt.subplots()
-    image = ax.imshow(
-        values, origin=origin, extent=(0, 4, 0, 3), cmap="magma", alpha=0.5
-    )
-    fig.colorbar(image, label="value")
-    converted = to_plotly(fig, strict=True)
-    trace = converted.data[0]
-    assert trace.type == "heatmap"
-    np.testing.assert_allclose(trace.x, [0, 1, 2, 3, 4])
-    np.testing.assert_allclose(trace.y, [0, 1, 2, 3])
-    # the bottom row of the heatmap is the row drawn at the bottom of the extent
-    bottom = values[-1] if origin == "upper" else values[0]
-    np.testing.assert_allclose(np.asarray(trace.z)[0], bottom)
-    assert trace.opacity == 0.5
-    assert converted.layout.coloraxis.colorbar.title.text == "value"
-
-
-def test_an_image_on_an_inverted_axis_and_a_log_scale():
-    from matplotlib.colors import LogNorm
-
-    values = np.array([[1.0, 10.0], [100.0, 1000.0]])
-    fig, ax = plt.subplots()
-    ax.imshow(values, norm=LogNorm())  # the default extent: y points down
-    trace = to_plotly(fig, strict=True).data[0]
-    np.testing.assert_allclose(trace.y, [-0.5, 0.5, 1.5])
-    np.testing.assert_allclose(np.asarray(trace.z), np.log10(values))
-    np.testing.assert_allclose(np.asarray(trace.customdata), values)
-
-
-def test_an_rgb_image_is_reported():
-    fig, ax = plt.subplots()
-    ax.imshow(np.zeros((2, 2, 3)))
-    with pytest.warns(ConversionWarning, match="RGB"):
-        to_plotly(fig)
 
 
 def test_a_layer_is_a_second_field_in_its_own_colors_over_every_frame():
@@ -1021,9 +807,9 @@ def test_a_zoom_stores_the_field_once_and_moves_only_the_axes():
 
 def test_a_zoom_converts_its_fields_only_once(monkeypatch):
     converted = []
-    artists = plasma_plots.plotly_backend._FigureConverter._artists
+    artists = convert._FigureConverter._artists
     monkeypatch.setattr(
-        plasma_plots.plotly_backend._FigureConverter,
+        convert._FigureConverter,
         "_artists",
         lambda self, axes: converted.append(1) or artists(self, axes),
     )
@@ -1077,7 +863,7 @@ def test_the_frames_are_rounded_to_a_thousandth_in_single_precision(monkeypatch)
     z = np.asarray(draw().fig.frames[-1].data[0].z)
     assert z.dtype == np.float32
     assert 0 < np.abs(z - exact).max() <= 0.5e-3 * float(blob.max() - blob.min())
-    monkeypatch.setattr(plasma_plots.plotly_backend, "FRAME_PRECISION", 0)
+    monkeypatch.setattr(convert, "FRAME_PRECISION", 0)
     np.testing.assert_array_equal(np.asarray(draw().fig.frames[-1].data[0].z), exact)
 
 
@@ -1116,9 +902,29 @@ def test_meshes_at_the_same_place_are_all_drawn():
     ax.pcolormesh(x, y, values + 1)
     ax.pcolormesh(x + 100, y, np.full((4, 8), np.nan))
     ax.set_xlim(3, -3)
-    images = to_plotly(fig).layout.images
+    images = figure_to_plotly(fig).layout.images
     places = {(i.x, i.y, i.sizex, i.sizey) for i in images}
     assert len(places) == len(images) == 4
     np.testing.assert_allclose(images[2].sizex, images[1].sizex, rtol=1e-5)
     assert images[1].x == pytest.approx(x.min())
     plt.close(fig)
+
+
+def test_a_still_frame_replaces_the_shapes_of_the_layout():
+    def box(x):
+        return {"type": "rect", "x0": x, "x1": x + 1, "y0": 0, "y1": 1}
+
+    figure = go.Figure(
+        data=[go.Scatter(x=[0], y=[0])],
+        layout={"shapes": [box(0), box(2), box(4)]},
+        frames=[
+            go.Frame(
+                data=[go.Scatter(x=[0], y=[0])],
+                layout={"shapes": [box(0), box(2), box(4)]},
+            ),
+            go.Frame(data=[go.Scatter(x=[1], y=[1])], layout={"shapes": [box(10)]}),
+        ],
+    )
+    still = PlotResult(figure)._still(-1)
+    assert [shape.x0 for shape in still.layout.shapes] == [10]
+    assert list(still.data[0].x) == [1]
