@@ -477,7 +477,7 @@ def draw_cells(
         _outlines(cells), linewidths=linewidth, alpha=alpha, zorder=3, label=label
     )
     # the values of the field below are what a reader wants under the cursor
-    outlines._plasma_hover = False
+    outlines._plotly_hover = False
     if color in _KEYS:
         values = _key_values(cells, color)
         colors, norm, _ = _key_map(color, values, cmap)

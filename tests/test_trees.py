@@ -162,7 +162,7 @@ def test_animate_quadtree_draws_a_tree_per_frame(points):
         points=history, times=[0.0, 0.5, 1.0, 1.5], leaf_capacity=6
     )
     assert isinstance(animation, FuncAnimation)
-    assert animation._plasma_sweep == ("t", [0.0, 0.5, 1.0, 1.5])
+    assert animation._plotly_sweep == ("t", [0.0, 0.5, 1.0, 1.5])
     ax = animation._fig.axes[0]
     for frame in (3, 0):
         animation._func(frame)

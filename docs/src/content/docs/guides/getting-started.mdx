@@ -18,12 +18,12 @@ uv pip install "plasma-plots[netcdf,plotly]"      # with extras
 | Extra | Enables | Dependencies |
 | --- | --- | --- |
 | `netcdf` | Read netCDF3/netCDF4 files through xarray and the CLI | `netCDF4` |
-| `plotly` | Interactive browser plots and static Plotly exports | `plotly`, `kaleido` |
+| `plotly` | Interactive browser plots and static Plotly exports | `plotly`, `kaleido`, `maxplotlibx` |
 | `tikz` | TikZ/pgfplots versions of the plots for LaTeX (`backend="tikz"`) | `maxplotlibx` (and `pdflatex` to compile) |
 | `pyvista` | 3-D scenes and rendering | `pyvista`, `imageio` |
 | `profiling` | Timing summaries and profiling plots | `scope-profiler[pproc]` |
 | `desc` | Evaluate DESC equilibria | `desc-opt` |
-| `gallery` | Export Struphy example-gallery figures and profiling | `plotly`, `kaleido`, `scope-profiler[pproc]>=0.6.1` |
+| `gallery` | Export Struphy example-gallery figures and profiling | `plotly`, `kaleido`, `maxplotlibx`, `scope-profiler[pproc]>=0.6.1` |
 | `dev` | Tests, linting and documentation tooling | `pytest`, `pytest-split`, `pytest-xdist`, `ruff`, `h5py`, `griffe`, `struphy>=3.4.0` |
 
 Struphy is installed by the `dev` extra; otherwise install it separately as

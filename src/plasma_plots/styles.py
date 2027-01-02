@@ -9,7 +9,7 @@ plots always had; the others change it:
 - ``"dark"``: light lines and text on a dark background, for slides and dark docs pages.
 - ``"bare"``: no axes, ticks, labels or titles, a transparent background and the accent colour
   first, for header pictures and front pages (see :func:`plasma_plots.hero.from_array` for an
-  animated SVG and :func:`plasma_plots.plotly_backend.bare` for a Plotly figure).
+  animated SVG and ``maxplotlib.backends.plotly.bare`` for a Plotly figure).
 
 :func:`set_style` sets the style of every later plot; :func:`style` sets it for a ``with`` block
 only, where it also applies to plain Matplotlib figures created inside the block.

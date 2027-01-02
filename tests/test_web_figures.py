@@ -106,7 +106,8 @@ def test_without_maxplotlib(monkeypatch, tmp_path):
 
     monkeypatch.setattr(builtins, "__import__", no_maxplotlib)
     figure = go.Figure(go.Scatter(y=[1, 2], line={"color": "#ff7f0e"}))
-    assert "meta" not in display_bundle(figure)[0][PLOTLY_MIME]["data"][0]
+    with pytest.raises(ImportError, match=r"plasma-plots\[plotly\]"):
+        PlotResult(figure).save(tmp_path / "x.html")
     with pytest.raises(ImportError, match=r"plasma-plots\[web\]"):
         PlotResult(figure).save(tmp_path / "x.plotly.json")
     assert not (tmp_path / "x.plotly.json").exists()

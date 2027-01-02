@@ -353,7 +353,7 @@ def test_line_animation_of_a_scan_with_measured_points_over_theory():
     assert top.get_title().endswith(rf"$k\lambda_D$ = {k[3]:.2f}")
     assert bottom.get_ylabel() == "damping rate"
 
-    from plasma_plots.plotly_backend import animation_to_plotly
+    from maxplotlib.backends.plotly import animation_to_plotly
 
     figure = animation_to_plotly(animation)
     assert len(figure.frames) == 7
